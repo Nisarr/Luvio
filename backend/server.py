@@ -6,6 +6,7 @@ import os
 import logging
 import math
 import uuid
+import random
 import bcrypt
 import jwt
 import httpx
@@ -27,6 +28,7 @@ db = client[os.environ['DB_NAME']]
 
 JWT_SECRET = os.environ.get('JWT_SECRET', 'localtasker-dev-secret-change-in-prod')
 JWT_ALGO = 'HS256'
+OTP_DEV_MODE = os.environ.get('OTP_DEV_MODE', '1') == '1'  # returns code in response for dev
 STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', '')
 FRONTEND_URL = os.environ.get('FRONTEND_URL', '')
 stripe_checkout: Optional[StripeCheckout] = None
@@ -127,15 +129,34 @@ class SignupIn(BaseModel):
     email: EmailStr
     password: str
     name: str
+    phone: Optional[str] = None
+    account_type: Optional[str] = "both"  # 'customer' | 'worker' | 'seller' | 'both'
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    identifier: str  # email OR phone
     password: str
 
 
 class GoogleSessionIn(BaseModel):
     session_token: str
+
+
+class OtpSendIn(BaseModel):
+    phone: str
+    purpose: str = "verify"  # 'verify' | 'reset' | 'signup'
+
+
+class OtpVerifyIn(BaseModel):
+    phone: str
+    code: str
+    purpose: str = "verify"
+
+
+class PasswordResetIn(BaseModel):
+    phone: str
+    code: str
+    new_password: str
 
 
 class ProfileUpdateIn(BaseModel):
@@ -148,6 +169,7 @@ class ProfileUpdateIn(BaseModel):
     avatar_url: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
+    account_type: Optional[str] = None  # 'customer' | 'worker' | 'seller' | 'both'
 
 
 class JobCreateIn(BaseModel):
@@ -217,29 +239,122 @@ class ReportIn(BaseModel):
     details: Optional[str] = None
 
 
+def normalize_phone(p: str) -> str:
+    if not p:
+        return ""
+    p = p.strip().replace(" ", "").replace("-", "")
+    return p
+
+
+def gen_otp() -> str:
+    return f"{random.randint(0, 999999):06d}"
+
+
+ALLOWED_ACCOUNT_TYPES = ("customer", "worker", "seller", "both")
+
+
 # --------------------- Auth Routes ---------------------
+@api_router.post("/auth/otp/send")
+async def otp_send(body: OtpSendIn):
+    phone = normalize_phone(body.phone)
+    if not phone or len(phone) < 6:
+        raise HTTPException(status_code=400, detail="Invalid phone")
+    code = gen_otp()
+    await db.otps.update_one(
+        {"phone": phone, "purpose": body.purpose},
+        {"$set": {
+            "phone": phone,
+            "purpose": body.purpose,
+            "code": code,
+            "attempts": 0,
+            "created_at": now_utc(),
+            "expires_at": now_utc() + timedelta(minutes=10),
+        }},
+        upsert=True,
+    )
+    # DEV mode: return the code in the response so the app can display it.
+    # In production, send via SMS provider here and return only {"sent": True}.
+    resp = {"sent": True, "expires_in": 600}
+    if OTP_DEV_MODE:
+        resp["dev_code"] = code
+    return resp
+
+
+@api_router.post("/auth/otp/verify")
+async def otp_verify(body: OtpVerifyIn):
+    phone = normalize_phone(body.phone)
+    rec = await db.otps.find_one({"phone": phone, "purpose": body.purpose}, {"_id": 0})
+    if not rec:
+        raise HTTPException(status_code=400, detail="No code sent")
+    exp = rec.get("expires_at")
+    if exp and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if not exp or exp < now_utc():
+        raise HTTPException(status_code=400, detail="Code expired")
+    if rec.get("attempts", 0) >= 5:
+        raise HTTPException(status_code=429, detail="Too many attempts")
+    if str(body.code).strip() != str(rec.get("code")):
+        await db.otps.update_one(
+            {"phone": phone, "purpose": body.purpose},
+            {"$inc": {"attempts": 1}},
+        )
+        raise HTTPException(status_code=400, detail="Invalid code")
+    # mark verified (keep record briefly so signup can use it)
+    await db.otps.update_one(
+        {"phone": phone, "purpose": body.purpose},
+        {"$set": {"verified_at": now_utc()}},
+    )
+    return {"verified": True}
+
+
+async def _consume_otp(phone: str, purpose: str) -> bool:
+    """Returns True if a *verified* OTP exists for phone+purpose within 20 min."""
+    rec = await db.otps.find_one({"phone": phone, "purpose": purpose}, {"_id": 0})
+    if not rec or not rec.get("verified_at"):
+        return False
+    v = rec["verified_at"]
+    if v.tzinfo is None:
+        v = v.replace(tzinfo=timezone.utc)
+    if v < now_utc() - timedelta(minutes=20):
+        return False
+    await db.otps.delete_one({"phone": phone, "purpose": purpose})
+    return True
+
+
 @api_router.post("/auth/signup")
 async def signup(body: SignupIn):
     existing = await db.users.find_one({"email": body.email.lower()})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
+    phone = normalize_phone(body.phone or "")
+    phone_verified = False
+    if phone:
+        other = await db.users.find_one({"phone": phone})
+        if other:
+            raise HTTPException(status_code=400, detail="Phone already registered")
+        # optional OTP consumption — verified beforehand
+        phone_verified = await _consume_otp(phone, "signup")
+    account_type = body.account_type if body.account_type in ALLOWED_ACCOUNT_TYPES else "both"
     user_id = gen_id("user")
     user = {
         "user_id": user_id,
         "email": body.email.lower(),
         "name": body.name,
+        "phone": phone,
         "password_hash": hash_password(body.password),
         "provider": "password",
         "bio": "",
         "skills": [],
         "city": "",
         "area": "",
-        "phone": "",
         "avatar_url": "",
         "lat": None,
         "lng": None,
         "rating_avg": 0.0,
         "rating_count": 0,
+        "account_type": account_type,
+        "phone_verified": bool(phone and phone_verified),
+        "email_verified": False,
         "created_at": now_utc(),
     }
     await db.users.insert_one(user)
@@ -251,7 +366,11 @@ async def signup(body: SignupIn):
 
 @api_router.post("/auth/login")
 async def login(body: LoginIn):
-    user = await db.users.find_one({"email": body.email.lower()})
+    ident = (body.identifier or "").strip()
+    if not ident or not body.password:
+        raise HTTPException(status_code=400, detail="Missing credentials")
+    query: Dict[str, Any] = {"email": ident.lower()} if "@" in ident else {"phone": normalize_phone(ident)}
+    user = await db.users.find_one(query)
     if not user or not user.get("password_hash"):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not verify_password(body.password, user["password_hash"]):
@@ -260,6 +379,29 @@ async def login(body: LoginIn):
     user.pop("_id", None)
     user.pop("password_hash", None)
     return {"token": token, "user": user}
+
+
+@api_router.post("/auth/password/reset")
+async def password_reset(body: PasswordResetIn):
+    phone = normalize_phone(body.phone)
+    if len(body.new_password or "") < 6:
+        raise HTTPException(status_code=400, detail="Password too short")
+    rec = await db.otps.find_one({"phone": phone, "purpose": "reset"}, {"_id": 0})
+    if not rec:
+        raise HTTPException(status_code=400, detail="No code sent")
+    if str(body.code).strip() != str(rec.get("code")):
+        raise HTTPException(status_code=400, detail="Invalid code")
+    exp = rec.get("expires_at")
+    if exp and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if not exp or exp < now_utc():
+        raise HTTPException(status_code=400, detail="Code expired")
+    user = await db.users.find_one({"phone": phone})
+    if not user:
+        raise HTTPException(status_code=404, detail="No account with that phone")
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"password_hash": hash_password(body.new_password)}})
+    await db.otps.delete_one({"phone": phone, "purpose": "reset"})
+    return {"ok": True}
 
 
 @api_router.post("/auth/google-session")
@@ -300,6 +442,9 @@ async def google_session(body: GoogleSessionIn):
             "lng": None,
             "rating_avg": 0.0,
             "rating_count": 0,
+            "account_type": "both",
+            "phone_verified": False,
+            "email_verified": True,
             "created_at": now_utc(),
         }
         await db.users.insert_one(user)
@@ -350,10 +495,41 @@ async def get_me(authorization: Optional[str] = Header(None)):
 async def update_me(body: ProfileUpdateIn, authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
     updates = {k: v for k, v in body.dict().items() if v is not None}
+    if "account_type" in updates and updates["account_type"] not in ALLOWED_ACCOUNT_TYPES:
+        updates.pop("account_type")
+    if "phone" in updates and updates["phone"]:
+        updates["phone"] = normalize_phone(updates["phone"])
+        if updates["phone"] != user.get("phone"):
+            other = await db.users.find_one({"phone": updates["phone"]})
+            if other and other.get("user_id") != user["user_id"]:
+                raise HTTPException(status_code=400, detail="Phone already in use")
+            # phone changed → require re-verification
+            updates["phone_verified"] = False
     if updates:
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
     updated = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
     return updated
+
+
+@api_router.post("/users/me/verify-phone")
+async def verify_own_phone(body: OtpVerifyIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    phone = normalize_phone(body.phone)
+    if not phone or normalize_phone(user.get("phone", "")) != phone:
+        raise HTTPException(status_code=400, detail="Phone does not match your profile")
+    rec = await db.otps.find_one({"phone": phone, "purpose": "verify"}, {"_id": 0})
+    if not rec:
+        raise HTTPException(status_code=400, detail="No code sent")
+    exp = rec.get("expires_at")
+    if exp and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if not exp or exp < now_utc():
+        raise HTTPException(status_code=400, detail="Code expired")
+    if str(body.code).strip() != str(rec.get("code")):
+        raise HTTPException(status_code=400, detail="Invalid code")
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"phone_verified": True}})
+    await db.otps.delete_one({"phone": phone, "purpose": "verify"})
+    return {"phone_verified": True}
 
 
 @api_router.get("/users/{user_id}")
@@ -1119,6 +1295,16 @@ async def startup():
     await db.listings.create_index([("created_at", -1)])
     await db.listings.create_index([("city", 1), ("category", 1)])
     await db.reports.create_index([("created_at", -1)])
+    await db.otps.create_index([("phone", 1), ("purpose", 1)])
+    await db.otps.create_index("expires_at", expireAfterSeconds=1800)
+    # Partial unique index on phone (ignore empty)
+    try:
+        await db.users.create_index(
+            "phone", unique=True,
+            partialFilterExpression={"phone": {"$type": "string", "$gt": ""}},
+        )
+    except Exception:
+        pass
     logger.info("LocalTasker startup complete")
 
 

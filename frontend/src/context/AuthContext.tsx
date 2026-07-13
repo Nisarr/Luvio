@@ -9,25 +9,36 @@ export type User = {
   user_id: string;
   email: string;
   name: string;
+  phone?: string;
   bio?: string;
   skills?: string[];
   city?: string;
   area?: string;
-  phone?: string;
   avatar_url?: string;
   lat?: number | null;
   lng?: number | null;
   rating_avg?: number;
   rating_count?: number;
   provider?: string;
+  account_type?: 'customer' | 'worker' | 'seller' | 'both';
+  phone_verified?: boolean;
+  email_verified?: boolean;
+};
+
+type SignupPayload = {
+  email: string;
+  password: string;
+  name: string;
+  phone?: string;
+  account_type?: User['account_type'];
 };
 
 type AuthState = {
   user: User | null;
   token: string | null;
   loading: boolean;
-  signup: (email: string, password: string, name: string) => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  signup: (data: SignupPayload) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
   loginGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
@@ -59,17 +70,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { bootstrap(); }, [bootstrap]);
 
-  const signup = async (email: string, password: string, name: string) => {
-    const data = await apiFetch<{ token: string; user: User }>('/auth/signup', {
-      method: 'POST', body: { email, password, name },
+  const signup = async (data: SignupPayload) => {
+    const res = await apiFetch<{ token: string; user: User }>('/auth/signup', {
+      method: 'POST', body: data,
     });
-    await saveToken(data.token);
-    setToken(data.token); setUser(data.user);
+    await saveToken(res.token);
+    setToken(res.token); setUser(res.user);
   };
 
-  const login = async (email: string, password: string) => {
+  const login = async (identifier: string, password: string) => {
     const data = await apiFetch<{ token: string; user: User }>('/auth/login', {
-      method: 'POST', body: { email, password },
+      method: 'POST', body: { identifier, password },
     });
     await saveToken(data.token);
     setToken(data.token); setUser(data.user);
@@ -84,7 +95,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     let sessionId: string | null = null;
     if (Platform.OS === 'web') {
-      // navigate directly
       if (typeof window !== 'undefined') window.location.href = authUrl;
       return;
     } else {

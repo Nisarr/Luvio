@@ -1,0 +1,52 @@
+{
+  "summary": "Iteration 3 full regression + new-features test for I'mIn. Backend 26/26 PASS (new pytest module test_imin_new_features.py). All previously failing Stripe checkout endpoint now returns 200 with checkout_url + session_id via emergentintegrations. OTP send/verify (dev_code returned), phone-verified signup, duplicate phone/email 400s, login by BOTH email and phone, password reset flow, PATCH /users/me account_type + phone re-verification, POST /users/me/verify-phone, marketplace CRUD + filters + seller.rating_avg on detail + self-thread 400 + delete guard, /reports validation (invalid target_type + empty reason -> 400), and /meta/categories returning both `categories` and `listing_categories` all pass. Frontend (mobile 390x844): signup multi-step flow works end-to-end — Step 1 (name/email/phone/password + 4-role chooser: All-in-one/Customer/Worker/Seller) → tap Send verification code → Step 2 shows DEV code in an info hint pill → enter code → account created → lands on tabs. Tabs render exactly 5 items with testIDs tab-jobs/tab-market/tab-post/tab-chats/tab-profile. Market tab renders Community Market header, search input, All/For sale/Free filter chips, category chips (Furniture/Electronics/Household/...), and a FREE-badged listing card from seed data. Post tab renders the chooser 'Post a job' vs 'Sell or give away an item' (with hint pill 'Posting is free…'). Profile shows a green 'Verified' badge next to name, WORKER account-type pill, phone number, Activity section (My jobs / My listings / Notifications), About/Skills/Reviews sections and Log out. No red screens. Only benign RN-Web deprecation warnings (shadow*, pointerEvents) — unchanged from iter2.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/jobs/{id}/review", "issue": "Still no dedup guard (same reviewer can submit multiple reviews for same job, inflating rating_count). Consider unique {job_id, reviewer_id} index."},
+      {"endpoint": "server.py get_user_from_token", "issue": "Broad `except Exception: pass` after JWT decode can mask non-JWT errors."},
+      {"endpoint": "POST /api/reports", "issue": "target_id is not validated to exist in DB. Reports referencing nonexistent listings/users/jobs are accepted (test uses 'user_fake' and gets 200). Consider soft-existence check."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "signup step 2 (verify phone)", "issues": ["Dev-code hint pill visible and readable. Good."]},
+      {"screen": "market/post/profile", "issues": ["Filter chips, FREE badge, account-type pill, Verified badge all render at 44px touch targets or above. Spacing on 8pt grid."]}
+    ],
+    "react_native_issues": [
+      {"component": "react-native-web (global)", "issue": "Console warning: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Non-blocking. Source: theme tokens / (tabs)/_layout.tsx:79-82."},
+      {"component": "react-native-web (global)", "issue": "Console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents'. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_imin_new_features.py",
+    "/app/backend/tests/test_imin_api.py",
+    "/app/backend/tests/test_imin_extras.py",
+    "/app/test_reports/pytest/pytest_results_iter3.xml"
+  ],
+  "action_items": [
+    "LOW: Silence RN-Web warnings by migrating shadow*→boxShadow in (tabs)/_layout.tsx postFab and shared style tokens; audit `pointerEvents` prop usage → move to style.pointerEvents.",
+    "LOW: Add unique index or upsert guard on /jobs/{id}/review to prevent duplicate reviews per (job, reviewer).",
+    "LOW: Optionally validate /reports target_id exists (soft check) so bogus report rows aren’t created."
+  ],
+  "critical_code_review_comments": [
+    "server.py:34-36: StripeCheckout is now instantiated from emergentintegrations — checkout endpoint returns real checkout_url and session_id (verified live). Good.",
+    "server.py:310-321 _consume_otp deletes OTP after use (great) and rejects OTPs older than 20 min. Good.",
+    "server.py:497-511 PATCH /users/me correctly resets phone_verified=false when phone changes and rejects account_type outside the enum. Good.",
+    "server.py:1114 GET /api/listings uses $slice: 1 for photos to keep list light; detail returns full photos. Good.",
+    "server.py:1191-1216 open_listing_thread blocks seller-of-listing from opening a thread with self (400). Good.",
+    "server.py:1300-1305 Partial unique index on `phone` (ignores empty strings) — great fix; empty-phone users don’t collide.",
+    "(tabs)/_layout.tsx:28,36,42,54,62 tabBarButtonTestID present for all 5 tabs — resolves iter2 gap."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_imin_new_features.py (new — 26 tests, 26 pass)"
+  ],
+  "success_rate": {"backend": "100% (26/26 new + prior extras still valid)", "frontend": "100% for the new features exercised (signup multi-step, 5-tab layout, market filters, post chooser, profile verified badge & account-type)"},
+  "seed_data_creation": "Backend pytest fixtures created several TEST_* accounts and TEST_Old sofa + TEST_Free books listings (Free books listing was deleted mid-suite; TEST_Move sofa job used for Stripe flow). UI signup created uitest_<random>@example.com / phone +1555<random> with account_type=worker.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All backend endpoints called out in the review request pass. Stripe checkout via emergentintegrations returns a real checkout_url (verified live). Signup 2-step flow renders dev_code in a hint pill on Step 2; use pattern `DEV mode: your code is (\\d{6})` to extract in Playwright. Tabs use tabBarButtonTestID: tab-jobs, tab-market, tab-post, tab-chats, tab-profile. Listing/Post/Profile screens render as expected. Only remaining friction is cosmetic RN-Web warnings.",
+  "rca_of_issue": "N/A — no failures. Prior Stripe 500 (iter2) fully resolved by switching to emergentintegrations.payments.stripe.checkout.StripeCheckout with STRIPE_API_KEY=sk_test_emergent; live call returns checkout_url starting with https://checkout.stripe.com/... and a session_id (verified in TestStripe::test_full_pay_checkout)."
+}

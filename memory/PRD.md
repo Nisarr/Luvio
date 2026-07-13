@@ -1,43 +1,65 @@
-# I'mIn — Product Requirements (MVP)
+# I'mIn — Product Requirements (MVP + Marketplace + OTP Auth)
 
 ## What
-Local work marketplace mobile app connecting people who need small jobs done (cleaning, gardening, moving, repairs, etc.) with nearby workers.
+Local work marketplace + community exchange. People post small jobs and nearby workers help. People also sell or give away items to neighbors.
 
 ## Users
-- Customer: posts jobs, reviews offers, hires workers, pays.
-- Worker: browses nearby jobs, sends offers (bids), chats with customers.
-Both roles share the same account (dual-role).
+Every account can act as Customer, Worker, Seller, or All-in-one (`account_type`).
 
-## Core Flows Implemented
-1. **Auth** — email/password (JWT, bcrypt) + Emergent-managed Google Social Login
-2. **Job Posting** — title, description, category (9 categories), city/area + optional GPS, date/time, hours, budget, up to 4 photos (base64), additional notes, payment method (Online/Cash)
-3. **Discovery** — home feed with location filter, category chips, keyword search, GPS-based distance sort, in-app notification bell
-4. **Bidding** — workers send/update offers with amount + message
-5. **Hiring** — customer compares offers, hires; other bids auto-declined
-6. **Real-time Chat** — WebSocket-backed 1:1 chat per job/worker pair; REST fallback
-7. **Payments** — Stripe Checkout (test mode) for online payment, cash confirmation for in-person; status recorded (unpaid → pending → paid/cash_paid)
-8. **Job Completion & Reviews** — mark complete, then leave 1–5 star review with comment; ratings roll up per user
-9. **Notifications** — in-app notifications for new bids, hires, completions, and payments (unread counter on home)
-10. **Job History** — My Jobs tab includes Posted / Bidded / History (completed) sections
-11. **Profiles** — bio, skills, city/area, phone, avatar, rating average and count, public review list
+## Feature scope
+### Authentication (SECURE)
+- Signup: full name, email, phone, password + phone OTP verification (DEV mode returns code in response; swap to Twilio when creds provided)
+- Login by email OR phone + password
+- Google Social Login (Emergent-managed) — email auto-verified
+- Forgot password via phone OTP
+- Profile: verified badges (phone, email), account_type selector, phone re-verify flow
+
+### Jobs (marketplace for services)
+- Post job with photos (base64), notes, payment method (Online/Cash)
+- Nearby feed with GPS distance, category chips, search, city filter
+- Offers/bids, hire flow, chat, complete, review/rating
+
+### Community Market (buy / sell / give away)
+- Post item — For sale ($ price) or Free (giveaway)
+- Categories (furniture, electronics, household, clothing, books, kids, sports, garden, other)
+- Photo carousel (up to 5), city/area + GPS
+- Grid feed with distance, category chips, type filter (All / For sale / Free)
+- Listing detail with seller profile card, chat with seller
+- Manage own listings (mark sold, delete)
+- Report listing (safety) with reasons and details
+
+### Chat
+- 1:1 threads for both jobs and listings
+- Real-time via WebSocket (`/api/ws/chat/{thread_id}?token=…`) + REST fallback
+
+### Payments
+- Stripe Checkout Session via `emergentintegrations` (sk_test_emergent) for online payment
+- Cash confirmation option for in-person payment
+- Payment status recorded (unpaid / pending / paid / cash_paid)
+
+### Notifications
+- In-app bell + list; unread counter on Home
+- Triggers: new bid, hired, job completed, payment received
+
+### Safety
+- Reports collection stores reports against listings/users/jobs
 
 ## Design
-- iOS-Native Clean personality, warm sage green (#4A6B52) + sand off-white baseline
-- Bottom-tab navigation: Explore, My Jobs, Post (FAB), Chats, Profile
-- Sticky headers with search + horizontal category chip row
-- Bottom-sheet modals for bid and review flows
-- Photo picker w/ base64 storage for images
+- I'mIn — iOS-Native Clean personality, sage green primary (#4A6B52)
+- Bottom tabs: Jobs · Market · Post (FAB chooser) · Chats · Profile
+- Profile has links to My Jobs, My Listings, Notifications
 
 ## Backend
-- FastAPI + Motor (MongoDB async), all routes under `/api`
-- Collections: users, jobs, bids, threads, messages, reviews, notifications, payments, user_sessions
-- JWT (7d) for password auth; Emergent session token for Google
-- WebSocket at `/api/ws/chat/{thread_id}?token=…`
-- Stripe Checkout Session (retrieve-based confirmation; webhook not exposed in preview env)
+- FastAPI + Motor MongoDB, all `/api` prefixed
+- Collections: users, jobs, bids, threads, messages, reviews, notifications, payments, listings, reports, otps, user_sessions
+- JWT (7 day) + Emergent session tokens
+- WebSocket for chat
+- Partial unique index on phone (empty ignored)
+- OTP TTL 30 min (auto-expire)
 
-## Deferred / Future
-- Web/portal companion (same API, different frontend)
+## Deferred
+- Real SMS provider (Twilio) — currently DEV mode returns code in response body
+- Stripe webhook handler (in prod)
+- Web frontend (same API)
 - Push notifications (only on user request)
-- Stripe webhook handler in production
-- Commissions / service fees on payouts
-- Automated payouts to workers
+- Commissions/service fees on payouts

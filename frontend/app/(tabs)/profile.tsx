@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
 import { apiFetch } from '@/src/api/client';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
@@ -13,6 +14,7 @@ type FullUser = any & { reviews?: Review[] };
 
 export default function Profile() {
   const { user, token, logout, setUser } = useAuth();
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user?.name || '');
   const [bio, setBio] = useState(user?.bio || '');
@@ -22,6 +24,11 @@ export default function Profile() {
   const [skillsText, setSkillsText] = useState((user?.skills || []).join(', '));
   const [fullUser, setFullUser] = useState<FullUser | null>(null);
   const [saving, setSaving] = useState(false);
+  const [accountType, setAccountType] = useState<string>(user?.account_type || 'both');
+  const [otpModal, setOtpModal] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -39,13 +46,44 @@ export default function Profile() {
       const skills = skillsText.split(',').map(s => s.trim()).filter(Boolean);
       const updated = await apiFetch<any>('/users/me', {
         method: 'PATCH', token: token || undefined,
-        body: { name, bio, city, area, phone, skills },
+        body: { name, bio, city, area, phone, skills, account_type: accountType },
       });
       setUser(updated);
       setEditing(false);
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Could not save');
     } finally { setSaving(false); }
+  };
+
+  const sendPhoneOtp = async () => {
+    if (!user?.phone) { Alert.alert('Add phone', 'Save a phone number first.'); return; }
+    setOtpBusy(true);
+    try {
+      const res = await apiFetch<{ dev_code?: string }>('/auth/otp/send', {
+        method: 'POST', token: token || undefined,
+        body: { phone: user.phone, purpose: 'verify' },
+      });
+      setDevCode(res.dev_code || null);
+      setOtpModal(true);
+    } catch (e: any) { Alert.alert('Error', e.message); }
+    finally { setOtpBusy(false); }
+  };
+
+  const verifyPhoneOtp = async () => {
+    if (!user?.phone || otpCode.length < 4) return;
+    setOtpBusy(true);
+    try {
+      const res = await apiFetch<any>('/users/me/verify-phone', {
+        method: 'POST', token: token || undefined,
+        body: { phone: user.phone, code: otpCode.trim(), purpose: 'verify' },
+      });
+      if (res.phone_verified) {
+        setUser({ ...user, phone_verified: true } as any);
+        setOtpModal(false); setOtpCode(''); setDevCode(null);
+        Alert.alert('Verified', 'Your phone number is now verified.');
+      }
+    } catch (e: any) { Alert.alert('Error', e.message); }
+    finally { setOtpBusy(false); }
   };
 
   if (!user) return null;
@@ -62,13 +100,33 @@ export default function Profile() {
             </View>
           )}
           <View style={{ marginLeft: spacing.md, flex: 1 }}>
-            <Text style={styles.name}>{user.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <Text style={styles.name}>{user.name}</Text>
+              {user.phone_verified ? (
+                <View style={styles.verifiedPill}>
+                  <Ionicons name="shield-checkmark" size={11} color="#fff" />
+                  <Text style={styles.verifiedText}>Verified</Text>
+                </View>
+              ) : null}
+            </View>
             <Text style={styles.email}>{user.email}</Text>
+            {user.phone ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+                <Ionicons name="call-outline" size={12} color={colors.muted} />
+                <Text style={styles.email}>{user.phone}</Text>
+                {!user.phone_verified && (
+                  <Pressable onPress={sendPhoneOtp} testID="profile-verify-phone">
+                    <Text style={styles.verifyLink}>{otpBusy ? 'Sending…' : 'Verify'}</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
             <View style={styles.ratingRow}>
               <Ionicons name="star" size={14} color={colors.warning} />
               <Text style={styles.ratingText}>
                 {(fullUser?.rating_avg ?? user.rating_avg ?? 0).toFixed(1)} ({fullUser?.rating_count ?? user.rating_count ?? 0})
               </Text>
+              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>{(user.account_type || 'both').toUpperCase()}</Text></View>
             </View>
           </View>
           <Pressable style={styles.editBtn} onPress={() => setEditing(v => !v)} testID="profile-edit-toggle">
@@ -104,11 +162,48 @@ export default function Profile() {
             <TextInput testID="profile-phone-input" style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
             <Text style={styles.label}>Skills (comma separated)</Text>
             <TextInput testID="profile-skills-input" style={styles.input} value={skillsText} onChangeText={setSkillsText} placeholder="cleaning, moving, gardening" placeholderTextColor={colors.muted} />
+            <Text style={styles.label}>Account type</Text>
+            <View style={styles.roleRow}>
+              {(['both', 'customer', 'worker', 'seller'] as const).map(k => {
+                const sel = accountType === k;
+                return (
+                  <Pressable
+                    key={k}
+                    testID={`profile-role-${k}`}
+                    onPress={() => setAccountType(k)}
+                    style={[styles.rolePill, sel && styles.rolePillSel]}
+                  >
+                    <Text style={[styles.rolePillText, sel && { color: colors.onBrandPrimary }]}>
+                      {k[0].toUpperCase() + k.slice(1)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
             <View style={{ height: spacing.md }} />
             <Button testID="profile-save" title="Save changes" onPress={save} loading={saving} />
           </View>
         ) : (
           <View>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Activity</Text>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/(tabs)/my-jobs' as any)} testID="profile-my-jobs">
+                <View style={styles.activityIcon}><Ionicons name="briefcase-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>My jobs (posted & bidded)</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/my-listings' as any)} testID="profile-my-listings">
+                <View style={styles.activityIcon}><Ionicons name="storefront-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>My listings</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/notifications' as any)} testID="profile-notifications">
+                <View style={styles.activityIcon}><Ionicons name="notifications-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>Notifications</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+            </View>
+
             <View style={styles.card}>
               <Text style={styles.cardTitle}>About</Text>
               <Text style={styles.body}>{user.bio || 'No bio yet.'}</Text>
@@ -163,6 +258,36 @@ export default function Profile() {
           </View>
         )}
       </ScrollView>
+
+      <Modal transparent visible={otpModal} animationType="slide" onRequestClose={() => setOtpModal(false)}>
+        <View style={styles.modalBg}>
+          <Pressable style={{ flex: 1 }} onPress={() => setOtpModal(false)} />
+          <View style={styles.sheet}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Verify your phone</Text>
+            <Text style={styles.sheetSub}>We sent a 6-digit code to {user.phone}</Text>
+            {devCode ? (
+              <View style={styles.devHint}>
+                <Ionicons name="information-circle-outline" size={16} color={colors.onBrandTertiary} />
+                <Text style={styles.devHintText}>DEV mode: code is <Text style={{ fontWeight: '800' }}>{devCode}</Text></Text>
+              </View>
+            ) : null}
+            <TextInput
+              testID="profile-verify-code"
+              style={styles.otpInput}
+              value={otpCode}
+              onChangeText={setOtpCode}
+              keyboardType="number-pad"
+              maxLength={6}
+              placeholder="123456"
+              placeholderTextColor={colors.muted}
+            />
+            <View style={{ height: spacing.md }} />
+            <Button testID="profile-verify-submit" title="Verify" onPress={verifyPhoneOtp} loading={otpBusy} />
+            <View style={{ height: spacing.lg }} />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -212,4 +337,59 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.error, marginTop: spacing.md,
   },
   logoutText: { color: colors.error, fontWeight: '700' },
+  activityRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderTopWidth: 1, borderTopColor: colors.divider,
+  },
+  activityIcon: {
+    width: 32, height: 32, borderRadius: 16,
+    backgroundColor: colors.brandTertiary,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  activityText: { flex: 1, color: colors.onSurface, fontSize: typography.size.base, fontWeight: '600' },
+  verifiedPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    backgroundColor: colors.success, borderRadius: radius.pill,
+    paddingHorizontal: 8, paddingVertical: 2,
+  },
+  verifiedText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  verifyLink: { color: colors.brandPrimary, fontWeight: '700', fontSize: typography.size.sm, marginLeft: spacing.xs },
+  roleBadge: {
+    marginLeft: spacing.sm,
+    paddingHorizontal: 8, paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brandTertiary,
+  },
+  roleBadgeText: { color: colors.onBrandTertiary, fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  roleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
+  rolePill: {
+    paddingHorizontal: spacing.md, paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceTertiary,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  rolePillSel: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
+  rolePillText: { fontSize: typography.size.sm, color: colors.onSurfaceSecondary, fontWeight: '600' },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
+    padding: spacing.lg, paddingBottom: spacing.xl,
+  },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.borderStrong, marginBottom: spacing.md },
+  sheetTitle: { fontSize: typography.size.xl, fontWeight: '700', color: colors.onSurface },
+  sheetSub: { color: colors.muted, marginTop: 4, fontSize: typography.size.sm },
+  otpInput: {
+    marginTop: spacing.md,
+    backgroundColor: colors.surfaceTertiary, borderRadius: radius.md,
+    padding: spacing.md, textAlign: 'center',
+    fontSize: 24, letterSpacing: 8, fontWeight: '700', color: colors.onSurface,
+  },
+  devHint: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: colors.brandTertiary, borderRadius: radius.md,
+    padding: spacing.sm, marginTop: spacing.sm,
+  },
+  devHintText: { color: colors.onBrandTertiary, fontSize: typography.size.sm, flexShrink: 1 },
 });

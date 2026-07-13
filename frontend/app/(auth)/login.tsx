@@ -15,16 +15,16 @@ const HERO = 'https://images.unsplash.com/photo-1603712725038-e9334ae8f39f?crop=
 export default function Login() {
   const router = useRouter();
   const { login, loginGoogle } = useAuth();
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleLogin = async () => {
-    if (!email.trim() || !password) { setError('Please enter email and password'); return; }
+    if (!identifier.trim() || !password) { setError('Please enter your email/phone and password'); return; }
     setError(null); setLoading(true);
-    try { await login(email.trim().toLowerCase(), password); router.replace('/(tabs)/home'); }
+    try { await login(identifier.trim(), password); router.replace('/(tabs)/home'); }
     catch (e: any) { setError(e.message || 'Login failed'); }
     finally { setLoading(false); }
   };
@@ -63,12 +63,12 @@ export default function Login() {
 
           <TextField
             testID="login-email-input"
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
+            label="Email or phone"
+            value={identifier}
+            onChangeText={setIdentifier}
             keyboardType="email-address"
             autoCapitalize="none"
-            placeholder="you@example.com"
+            placeholder="you@example.com or +1 555…"
           />
           <TextField
             testID="login-password-input"
@@ -78,6 +78,9 @@ export default function Login() {
             secureTextEntry
             placeholder="••••••••"
           />
+          <Pressable style={{ alignSelf: 'flex-end', marginTop: -4 }} onPress={() => router.push('/(auth)/forgot')} testID="login-forgot">
+            <Text style={styles.forgotText}>Forgot password?</Text>
+          </Pressable>
           {error ? <Text style={styles.errorText} testID="login-error">{error}</Text> : null}
 
           <View style={{ height: spacing.md }} />
@@ -137,4 +140,5 @@ const styles = StyleSheet.create({
   orText: { marginHorizontal: spacing.md, color: colors.muted, fontSize: typography.size.sm },
   signupLink: { marginTop: spacing.lg, alignItems: 'center' },
   signupText: { color: colors.onSurfaceSecondary, fontSize: typography.size.base },
+  forgotText: { color: colors.brandPrimary, fontSize: typography.size.sm, fontWeight: '600', marginBottom: spacing.sm },
 });
