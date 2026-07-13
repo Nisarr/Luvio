@@ -612,9 +612,18 @@ async def list_jobs(
             else:
                 j["distance_km"] = None
         jobs.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
-    # attach bid count
+    # batch bid counts (avoid N+1)
+    job_ids = [j["job_id"] for j in jobs]
+    if job_ids:
+        agg = await db.bids.aggregate([
+            {"$match": {"job_id": {"$in": job_ids}}},
+            {"$group": {"_id": "$job_id", "count": {"$sum": 1}}},
+        ]).to_list(None)
+        counts = {row["_id"]: row["count"] for row in agg}
+    else:
+        counts = {}
     for j in jobs:
-        j["bid_count"] = await db.bids.count_documents({"job_id": j["job_id"]})
+        j["bid_count"] = counts.get(j["job_id"], 0)
     return jobs
 
 
@@ -622,8 +631,17 @@ async def list_jobs(
 async def my_jobs(authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
     posted = await db.jobs.find({"poster_id": user["user_id"]}, {"_id": 0, "photos": 0}).sort("created_at", -1).to_list(200)
+    posted_ids = [j["job_id"] for j in posted]
+    if posted_ids:
+        agg = await db.bids.aggregate([
+            {"$match": {"job_id": {"$in": posted_ids}}},
+            {"$group": {"_id": "$job_id", "count": {"$sum": 1}}},
+        ]).to_list(None)
+        posted_counts = {row["_id"]: row["count"] for row in agg}
+    else:
+        posted_counts = {}
     for j in posted:
-        j["bid_count"] = await db.bids.count_documents({"job_id": j["job_id"]})
+        j["bid_count"] = posted_counts.get(j["job_id"], 0)
     # jobs where user has bid
     bid_docs = await db.bids.find({"worker_id": user["user_id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
     bidded_job_ids = list({b["job_id"] for b in bid_docs})
@@ -1266,10 +1284,13 @@ async def root():
 # --------------------- App bootstrap ---------------------
 app.include_router(api_router)
 
+CORS_ORIGINS_RAW = os.environ.get('CORS_ORIGINS', '*')
+CORS_ORIGINS = ['*'] if CORS_ORIGINS_RAW.strip() == '*' else [o.strip() for o in CORS_ORIGINS_RAW.split(',') if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
