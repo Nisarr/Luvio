@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "frontend",
+    "name": "I'mIn",
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,15 +10,22 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.emergent.nearbywork.e9nq6d"
+      "bundleIdentifier": "com.emergent.nearbywork.e9nq6d",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Find local jobs and workers nearby"
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#4A6B52"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.emergent.nearbywork.e9nq6d"
+      "package": "com.emergent.nearbywork.e9nq6d",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -33,7 +40,13 @@
           "image": "./assets/images/splash-image.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#4A6B52"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Find local jobs and workers nearby"
         }
       ]
     ],

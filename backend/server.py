@@ -1,58 +1,860 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Header, WebSocket, WebSocketDisconnect, Query, Request
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
+import math
 import uuid
-from datetime import datetime
-
+import bcrypt
+import jwt
+import httpx
+import stripe
+from pathlib import Path
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timezone, timedelta
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+JWT_SECRET = os.environ.get('JWT_SECRET', 'localtasker-dev-secret-change-in-prod')
+JWT_ALGO = 'HS256'
+STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', '')
+FRONTEND_URL = os.environ.get('FRONTEND_URL', '')
+if STRIPE_API_KEY:
+    stripe.api_key = STRIPE_API_KEY
 
-# Create a router with the /api prefix
+app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+# --------------------- Utilities ---------------------
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+def gen_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    R = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * R * math.asin(math.sqrt(a))
+
+
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode(), hashed.encode())
+    except Exception:
+        return False
+
+
+def create_jwt(user_id: str) -> str:
+    payload = {
+        "user_id": user_id,
+        "exp": now_utc() + timedelta(days=7),
+        "iat": now_utc(),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+async def get_user_from_token(token: str) -> Optional[Dict[str, Any]]:
+    # Try JWT
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+        user = await db.users.find_one({"user_id": payload["user_id"]}, {"_id": 0, "password_hash": 0})
+        return user
+    except Exception:
+        pass
+    # Try session token (Emergent Google)
+    sess = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not sess:
+        return None
+    exp = sess.get("expires_at")
+    if exp and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp and exp < now_utc():
+        return None
+    user = await db.users.find_one({"user_id": sess["user_id"]}, {"_id": 0, "password_hash": 0})
+    return user
+
+
+async def require_user(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing token")
+    token = authorization.split(" ", 1)[1].strip()
+    user = await get_user_from_token(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return user
+
+
+async def notify(user_id: str, kind: str, text: str, data: Optional[Dict[str, Any]] = None):
+    if not user_id:
+        return
+    doc = {
+        "notif_id": gen_id("ntf"),
+        "user_id": user_id,
+        "kind": kind,
+        "text": text,
+        "data": data or {},
+        "read": False,
+        "created_at": now_utc(),
+    }
+    await db.notifications.insert_one(doc)
+
+
+# --------------------- Models ---------------------
+class SignupIn(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class GoogleSessionIn(BaseModel):
+    session_token: str
+
+
+class ProfileUpdateIn(BaseModel):
+    name: Optional[str] = None
+    bio: Optional[str] = None
+    skills: Optional[List[str]] = None
+    city: Optional[str] = None
+    area: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
+class JobCreateIn(BaseModel):
+    title: str
+    description: str
+    category: str
+    city: str
+    area: str
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    date_time: str  # ISO string
+    hours: float
+    budget: float
+    currency: str = "USD"
+    photos: Optional[List[str]] = None  # data URLs / base64
+    notes: Optional[str] = None
+    payment_method: Optional[str] = "online"  # 'online' | 'cash'
+
+
+class BidCreateIn(BaseModel):
+    amount: float
+    message: str
+    available_from: Optional[str] = None
+
+
+class ReviewIn(BaseModel):
+    rating: int  # 1..5
+    comment: str
+
+
+class MessageIn(BaseModel):
+    text: str
+
+
+# --------------------- Auth Routes ---------------------
+@api_router.post("/auth/signup")
+async def signup(body: SignupIn):
+    existing = await db.users.find_one({"email": body.email.lower()})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    user_id = gen_id("user")
+    user = {
+        "user_id": user_id,
+        "email": body.email.lower(),
+        "name": body.name,
+        "password_hash": hash_password(body.password),
+        "provider": "password",
+        "bio": "",
+        "skills": [],
+        "city": "",
+        "area": "",
+        "phone": "",
+        "avatar_url": "",
+        "lat": None,
+        "lng": None,
+        "rating_avg": 0.0,
+        "rating_count": 0,
+        "created_at": now_utc(),
+    }
+    await db.users.insert_one(user)
+    token = create_jwt(user_id)
+    user.pop("_id", None)
+    user.pop("password_hash", None)
+    return {"token": token, "user": user}
+
+
+@api_router.post("/auth/login")
+async def login(body: LoginIn):
+    user = await db.users.find_one({"email": body.email.lower()})
+    if not user or not user.get("password_hash"):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not verify_password(body.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = create_jwt(user["user_id"])
+    user.pop("_id", None)
+    user.pop("password_hash", None)
+    return {"token": token, "user": user}
+
+
+@api_router.post("/auth/google-session")
+async def google_session(body: GoogleSessionIn):
+    """Verify session_token with Emergent, upsert user, return backend token."""
+    # Fetch session data from Emergent
+    async with httpx.AsyncClient(timeout=15) as hc:
+        r = await hc.get(
+            "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+            headers={"X-Session-ID": body.session_token},
+        )
+    if r.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid Google session")
+    data = r.json()
+    email = data.get("email", "").lower()
+    name = data.get("name") or email.split("@")[0]
+    picture = data.get("picture", "")
+    sess_tok = data.get("session_token")
+    if not email or not sess_tok:
+        raise HTTPException(status_code=400, detail="Missing session data")
+
+    user = await db.users.find_one({"email": email})
+    if not user:
+        user_id = gen_id("user")
+        user = {
+            "user_id": user_id,
+            "email": email,
+            "name": name,
+            "password_hash": None,
+            "provider": "google",
+            "bio": "",
+            "skills": [],
+            "city": "",
+            "area": "",
+            "phone": "",
+            "avatar_url": picture,
+            "lat": None,
+            "lng": None,
+            "rating_avg": 0.0,
+            "rating_count": 0,
+            "created_at": now_utc(),
+        }
+        await db.users.insert_one(user)
+    else:
+        user_id = user["user_id"]
+        if picture and not user.get("avatar_url"):
+            await db.users.update_one({"user_id": user_id}, {"$set": {"avatar_url": picture}})
+            user["avatar_url"] = picture
+
+    # Store the Emergent session token
+    await db.user_sessions.update_one(
+        {"session_token": sess_tok},
+        {"$set": {
+            "session_token": sess_tok,
+            "user_id": user_id,
+            "expires_at": now_utc() + timedelta(days=7),
+            "created_at": now_utc(),
+        }},
+        upsert=True,
+    )
+    user.pop("_id", None)
+    user.pop("password_hash", None)
+    return {"token": sess_tok, "user": user}
+
+
+@api_router.get("/auth/me")
+async def me(user=None, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    return {"user": user}
+
+
+@api_router.post("/auth/logout")
+async def logout(authorization: Optional[str] = Header(None)):
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        await db.user_sessions.delete_one({"session_token": token})
+    return {"ok": True}
+
+
+# --------------------- Profile ---------------------
+@api_router.get("/users/me")
+async def get_me(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    return user
+
+
+@api_router.patch("/users/me")
+async def update_me(body: ProfileUpdateIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    updates = {k: v for k, v in body.dict().items() if v is not None}
+    if updates:
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
+    updated = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
+    return updated
+
+
+@api_router.get("/users/{user_id}")
+async def get_user(user_id: str, authorization: Optional[str] = Header(None)):
+    await require_user(authorization)
+    u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    # Attach recent reviews
+    revs = await db.reviews.find({"target_user_id": user_id}, {"_id": 0}).sort("created_at", -1).to_list(20)
+    u["reviews"] = revs
+    return u
+
+
+# --------------------- Jobs ---------------------
+@api_router.post("/jobs")
+async def create_job(body: JobCreateIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job_id = gen_id("job")
+    payment_method = body.payment_method or "online"
+    if payment_method not in ("online", "cash"):
+        payment_method = "online"
+    job = {
+        "job_id": job_id,
+        "poster_id": user["user_id"],
+        "poster_name": user.get("name", ""),
+        "poster_avatar": user.get("avatar_url", ""),
+        "title": body.title,
+        "description": body.description,
+        "category": body.category,
+        "city": body.city,
+        "area": body.area,
+        "lat": body.lat,
+        "lng": body.lng,
+        "date_time": body.date_time,
+        "hours": body.hours,
+        "budget": body.budget,
+        "currency": body.currency,
+        "photos": body.photos or [],
+        "notes": body.notes or "",
+        "payment_method": payment_method,
+        "payment_status": "unpaid",  # unpaid, pending, paid, cash_paid
+        "stripe_session_id": None,
+        "paid_at": None,
+        "status": "open",  # open, assigned, completed, cancelled
+        "hired_worker_id": None,
+        "created_at": now_utc(),
+    }
+    await db.jobs.insert_one(job)
+    job.pop("_id", None)
+    return job
+
+
+@api_router.get("/jobs")
+async def list_jobs(
+    city: Optional[str] = None,
+    category: Optional[str] = None,
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
+    q: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+):
+    await require_user(authorization)
+    query: Dict[str, Any] = {"status": "open"}
+    if city:
+        query["city"] = {"$regex": f"^{city}$", "$options": "i"}
+    if category and category != "All":
+        query["category"] = category
+    if q:
+        query["$or"] = [
+            {"title": {"$regex": q, "$options": "i"}},
+            {"description": {"$regex": q, "$options": "i"}},
+        ]
+    jobs = await db.jobs.find(query, {"_id": 0, "photos": 0}).sort("created_at", -1).to_list(200)
+    # attach distance
+    if lat is not None and lng is not None:
+        for j in jobs:
+            if j.get("lat") is not None and j.get("lng") is not None:
+                j["distance_km"] = round(haversine_km(lat, lng, j["lat"], j["lng"]), 2)
+            else:
+                j["distance_km"] = None
+        jobs.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
+    # attach bid count
+    for j in jobs:
+        j["bid_count"] = await db.bids.count_documents({"job_id": j["job_id"]})
+    return jobs
+
+
+@api_router.get("/jobs/mine")
+async def my_jobs(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    posted = await db.jobs.find({"poster_id": user["user_id"]}, {"_id": 0, "photos": 0}).sort("created_at", -1).to_list(200)
+    for j in posted:
+        j["bid_count"] = await db.bids.count_documents({"job_id": j["job_id"]})
+    # jobs where user has bid
+    bid_docs = await db.bids.find({"worker_id": user["user_id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    bidded_job_ids = list({b["job_id"] for b in bid_docs})
+    bidded = await db.jobs.find({"job_id": {"$in": bidded_job_ids}}, {"_id": 0, "photos": 0}).to_list(200)
+    return {"posted": posted, "bidded": bidded, "my_bids": bid_docs}
+
+
+@api_router.get("/jobs/{job_id}")
+async def get_job(job_id: str, authorization: Optional[str] = Header(None)):
+    await require_user(authorization)
+    j = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found")
+    bids = await db.bids.find({"job_id": job_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    j["bids"] = bids
+    j["bid_count"] = len(bids)
+    return j
+
+
+@api_router.post("/jobs/{job_id}/hire/{worker_id}")
+async def hire_worker(job_id: str, worker_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only poster can hire")
+    await db.jobs.update_one(
+        {"job_id": job_id},
+        {"$set": {"status": "assigned", "hired_worker_id": worker_id}},
+    )
+    # accept that bid
+    await db.bids.update_one(
+        {"job_id": job_id, "worker_id": worker_id},
+        {"$set": {"status": "accepted"}},
+    )
+    await db.bids.update_many(
+        {"job_id": job_id, "worker_id": {"$ne": worker_id}},
+        {"$set": {"status": "declined"}},
+    )
+    await notify(worker_id, "hired", f"You were hired for '{job['title']}'", {"job_id": job_id})
+    return {"ok": True}
+
+
+@api_router.post("/jobs/{job_id}/complete")
+async def complete_job(job_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only poster can mark complete")
+    await db.jobs.update_one({"job_id": job_id}, {"$set": {"status": "completed"}})
+    if job.get("hired_worker_id"):
+        await notify(job["hired_worker_id"], "completed", f"Job '{job['title']}' marked completed", {"job_id": job_id})
+    return {"ok": True}
+
+
+# --------------------- Bids ---------------------
+@api_router.post("/jobs/{job_id}/bids")
+async def submit_bid(job_id: str, body: BidCreateIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] == user["user_id"]:
+        raise HTTPException(status_code=400, detail="Cannot bid on your own job")
+    if job["status"] != "open":
+        raise HTTPException(status_code=400, detail="Job is not open")
+
+    existing = await db.bids.find_one({"job_id": job_id, "worker_id": user["user_id"]})
+    bid = {
+        "bid_id": existing["bid_id"] if existing else gen_id("bid"),
+        "job_id": job_id,
+        "worker_id": user["user_id"],
+        "worker_name": user.get("name", ""),
+        "worker_avatar": user.get("avatar_url", ""),
+        "worker_rating": user.get("rating_avg", 0.0),
+        "worker_rating_count": user.get("rating_count", 0),
+        "amount": body.amount,
+        "message": body.message,
+        "available_from": body.available_from,
+        "status": "pending",
+        "created_at": now_utc(),
+    }
+    if existing:
+        await db.bids.update_one({"bid_id": existing["bid_id"]}, {"$set": bid})
+    else:
+        await db.bids.insert_one(bid)
+    bid.pop("_id", None)
+    await notify(job["poster_id"], "new_bid",
+                 f"{user.get('name','Someone')} sent an offer on '{job['title']}'",
+                 {"job_id": job_id, "bid_id": bid["bid_id"]})
+    return bid
+
+
+# --------------------- Reviews ---------------------
+@api_router.post("/jobs/{job_id}/review")
+async def review(job_id: str, body: ReviewIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["status"] != "completed":
+        raise HTTPException(status_code=400, detail="Job not completed yet")
+
+    # determine target: if reviewer is poster, target is worker & vice versa
+    if user["user_id"] == job["poster_id"]:
+        target = job.get("hired_worker_id")
+    elif user["user_id"] == job.get("hired_worker_id"):
+        target = job["poster_id"]
+    else:
+        raise HTTPException(status_code=403, detail="Not part of this job")
+    if not target:
+        raise HTTPException(status_code=400, detail="No target user")
+
+    rating = max(1, min(5, int(body.rating)))
+    rev = {
+        "review_id": gen_id("rev"),
+        "job_id": job_id,
+        "reviewer_id": user["user_id"],
+        "reviewer_name": user.get("name", ""),
+        "target_user_id": target,
+        "rating": rating,
+        "comment": body.comment,
+        "created_at": now_utc(),
+    }
+    await db.reviews.insert_one(rev)
+    # recalc target avg
+    all_revs = await db.reviews.find({"target_user_id": target}, {"_id": 0, "rating": 1}).to_list(1000)
+    if all_revs:
+        avg = sum(r["rating"] for r in all_revs) / len(all_revs)
+        await db.users.update_one(
+            {"user_id": target},
+            {"$set": {"rating_avg": round(avg, 2), "rating_count": len(all_revs)}},
+        )
+    rev.pop("_id", None)
+    return rev
+
+
+# --------------------- Chat (Threads + Messages + WS) ---------------------
+def thread_id_for(a: str, b: str, job_id: str) -> str:
+    ids = sorted([a, b])
+    return f"th_{job_id}_{ids[0]}_{ids[1]}"
+
+
+@api_router.post("/threads/open")
+async def open_thread(job_id: str = Query(...), other_user_id: str = Query(...), authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    tid = thread_id_for(user["user_id"], other_user_id, job_id)
+    existing = await db.threads.find_one({"thread_id": tid}, {"_id": 0})
+    if not existing:
+        thread = {
+            "thread_id": tid,
+            "job_id": job_id,
+            "job_title": job["title"],
+            "participants": sorted([user["user_id"], other_user_id]),
+            "last_message": "",
+            "last_message_at": now_utc(),
+            "created_at": now_utc(),
+        }
+        await db.threads.insert_one(thread)
+        existing = thread
+        existing.pop("_id", None)
+    return existing
+
+
+@api_router.get("/threads")
+async def list_threads(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    threads = await db.threads.find(
+        {"participants": user["user_id"]}, {"_id": 0}
+    ).sort("last_message_at", -1).to_list(200)
+    # attach other participant info
+    for t in threads:
+        other_id = [p for p in t["participants"] if p != user["user_id"]]
+        other_id = other_id[0] if other_id else None
+        if other_id:
+            other = await db.users.find_one({"user_id": other_id}, {"_id": 0, "name": 1, "avatar_url": 1, "user_id": 1})
+            t["other"] = other
+    return threads
+
+
+@api_router.get("/threads/{thread_id}/messages")
+async def get_messages(thread_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    t = await db.threads.find_one({"thread_id": thread_id}, {"_id": 0})
+    if not t or user["user_id"] not in t["participants"]:
+        raise HTTPException(status_code=403, detail="No access")
+    msgs = await db.messages.find({"thread_id": thread_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    return {"thread": t, "messages": msgs}
+
+
+@api_router.post("/threads/{thread_id}/messages")
+async def send_message(thread_id: str, body: MessageIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    t = await db.threads.find_one({"thread_id": thread_id}, {"_id": 0})
+    if not t or user["user_id"] not in t["participants"]:
+        raise HTTPException(status_code=403, detail="No access")
+    msg = {
+        "message_id": gen_id("msg"),
+        "thread_id": thread_id,
+        "sender_id": user["user_id"],
+        "sender_name": user.get("name", ""),
+        "text": body.text,
+        "created_at": now_utc(),
+    }
+    await db.messages.insert_one(msg)
+    await db.threads.update_one(
+        {"thread_id": thread_id},
+        {"$set": {"last_message": body.text, "last_message_at": msg["created_at"]}},
+    )
+    msg.pop("_id", None)
+    # broadcast to websocket
+    await ws_manager.broadcast(thread_id, {"type": "message", "data": {**msg, "created_at": msg["created_at"].isoformat()}})
+    return msg
+
+
+# --------------------- WebSocket manager ---------------------
+class WSManager:
+    def __init__(self):
+        self.rooms: Dict[str, List[WebSocket]] = {}
+
+    async def connect(self, thread_id: str, ws: WebSocket):
+        await ws.accept()
+        self.rooms.setdefault(thread_id, []).append(ws)
+
+    def disconnect(self, thread_id: str, ws: WebSocket):
+        if thread_id in self.rooms:
+            try:
+                self.rooms[thread_id].remove(ws)
+            except ValueError:
+                pass
+
+    async def broadcast(self, thread_id: str, payload: dict):
+        conns = list(self.rooms.get(thread_id, []))
+        for c in conns:
+            try:
+                await c.send_json(payload)
+            except Exception:
+                self.disconnect(thread_id, c)
+
+
+ws_manager = WSManager()
+
+
+@app.websocket("/api/ws/chat/{thread_id}")
+async def ws_chat(websocket: WebSocket, thread_id: str, token: str = Query(...)):
+    user = await get_user_from_token(token)
+    if not user:
+        await websocket.close(code=4401)
+        return
+    t = await db.threads.find_one({"thread_id": thread_id}, {"_id": 0})
+    if not t or user["user_id"] not in t["participants"]:
+        await websocket.close(code=4403)
+        return
+    await ws_manager.connect(thread_id, websocket)
+    try:
+        while True:
+            data = await websocket.receive_json()
+            text = (data or {}).get("text", "").strip()
+            if not text:
+                continue
+            msg = {
+                "message_id": gen_id("msg"),
+                "thread_id": thread_id,
+                "sender_id": user["user_id"],
+                "sender_name": user.get("name", ""),
+                "text": text,
+                "created_at": now_utc(),
+            }
+            await db.messages.insert_one(msg)
+            await db.threads.update_one(
+                {"thread_id": thread_id},
+                {"$set": {"last_message": text, "last_message_at": msg["created_at"]}},
+            )
+            msg_out = {**msg, "created_at": msg["created_at"].isoformat()}
+            msg_out.pop("_id", None)
+            await ws_manager.broadcast(thread_id, {"type": "message", "data": msg_out})
+    except WebSocketDisconnect:
+        ws_manager.disconnect(thread_id, websocket)
+    except Exception:
+        ws_manager.disconnect(thread_id, websocket)
+
+
+# --------------------- Payments (Stripe) ---------------------
+@api_router.post("/jobs/{job_id}/pay/checkout")
+async def start_checkout(job_id: str, request: Request, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only poster can pay")
+    if not job.get("hired_worker_id"):
+        raise HTTPException(status_code=400, detail="Hire a worker before paying")
+    if job.get("payment_status") in ("paid", "cash_paid"):
+        return {"payment_status": job["payment_status"], "already": True}
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Payments not configured")
+
+    amount_cents = int(round(float(job["budget"]) * 100))
+    currency = (job.get("currency") or "USD").lower()
+    frontend = FRONTEND_URL or str(request.base_url).rstrip("/")
+    success = f"{frontend}/job/{job_id}?payment=success"
+    cancel = f"{frontend}/job/{job_id}?payment=cancelled"
+
+    session = stripe.checkout.Session.create(
+        mode="payment",
+        success_url=success,
+        cancel_url=cancel,
+        line_items=[{
+            "quantity": 1,
+            "price_data": {
+                "currency": currency,
+                "unit_amount": amount_cents,
+                "product_data": {
+                    "name": f"Payment for: {job['title']}",
+                    "metadata": {"job_id": job_id},
+                },
+            },
+        }],
+        metadata={
+            "job_id": job_id,
+            "poster_id": job["poster_id"],
+            "worker_id": job.get("hired_worker_id") or "",
+        },
+    )
+    await db.jobs.update_one(
+        {"job_id": job_id},
+        {"$set": {"stripe_session_id": session.id, "payment_status": "pending"}},
+    )
+    await db.payments.insert_one({
+        "payment_id": gen_id("pay"),
+        "job_id": job_id,
+        "session_id": session.id,
+        "amount": amount_cents,
+        "currency": currency,
+        "status": "pending",
+        "method": "online",
+        "created_at": now_utc(),
+    })
+    return {"checkout_url": session.url, "session_id": session.id}
+
+
+@api_router.get("/jobs/{job_id}/pay/status")
+async def payment_status_check(job_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    # Poll Stripe if we have a session id and status still pending
+    sid = job.get("stripe_session_id")
+    if sid and STRIPE_API_KEY and job.get("payment_status") not in ("paid", "cash_paid"):
+        try:
+            sess = stripe.checkout.Session.retrieve(sid)
+            if sess.get("payment_status") == "paid":
+                await db.jobs.update_one(
+                    {"job_id": job_id},
+                    {"$set": {"payment_status": "paid", "paid_at": now_utc()}},
+                )
+                await db.payments.update_one(
+                    {"session_id": sid},
+                    {"$set": {"status": "paid", "paid_at": now_utc()}},
+                )
+                job["payment_status"] = "paid"
+                if job.get("hired_worker_id"):
+                    await notify(job["hired_worker_id"], "paid",
+                                 f"Payment received for '{job['title']}'",
+                                 {"job_id": job_id})
+        except Exception:
+            pass
+    return {
+        "payment_status": job.get("payment_status", "unpaid"),
+        "payment_method": job.get("payment_method", "online"),
+        "paid_at": job.get("paid_at"),
+    }
+
+
+@api_router.post("/jobs/{job_id}/pay/mark-cash")
+async def mark_cash(job_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only poster can confirm cash")
+    await db.jobs.update_one(
+        {"job_id": job_id},
+        {"$set": {"payment_method": "cash", "payment_status": "cash_paid", "paid_at": now_utc()}},
+    )
+    if job.get("hired_worker_id"):
+        await notify(job["hired_worker_id"], "paid",
+                     f"Cash payment confirmed for '{job['title']}'",
+                     {"job_id": job_id})
+    return {"ok": True}
+
+
+# --------------------- Notifications ---------------------
+@api_router.get("/notifications")
+async def list_notifications(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    items = await db.notifications.find(
+        {"user_id": user["user_id"]}, {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    unread = await db.notifications.count_documents({"user_id": user["user_id"], "read": False})
+    return {"items": items, "unread": unread}
+
+
+@api_router.post("/notifications/read-all")
+async def mark_all_read(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    await db.notifications.update_many(
+        {"user_id": user["user_id"], "read": False},
+        {"$set": {"read": True}},
+    )
+    return {"ok": True}
+
+
+# --------------------- Meta ---------------------
+@api_router.get("/meta/categories")
+async def categories():
+    return {
+        "categories": [
+            {"key": "cleaning", "label": "Cleaning", "icon": "sparkles-outline"},
+            {"key": "gardening", "label": "Gardening", "icon": "leaf-outline"},
+            {"key": "moving", "label": "Moving", "icon": "cube-outline"},
+            {"key": "repairs", "label": "Repairs", "icon": "hammer-outline"},
+            {"key": "delivery", "label": "Delivery", "icon": "bicycle-outline"},
+            {"key": "assembly", "label": "Assembly", "icon": "construct-outline"},
+            {"key": "petcare", "label": "Pet Care", "icon": "paw-outline"},
+            {"key": "tutoring", "label": "Tutoring", "icon": "book-outline"},
+            {"key": "other", "label": "Other", "icon": "grid-outline"},
+        ]
+    }
+
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "LocalTasker API", "status": "ok"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
-
-# Include the router in the main app
+# --------------------- App bootstrap ---------------------
 app.include_router(api_router)
 
 app.add_middleware(
@@ -63,12 +865,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
+
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index("email", unique=True)
+    await db.users.create_index("user_id", unique=True)
+    await db.jobs.create_index("job_id", unique=True)
+    await db.jobs.create_index([("created_at", -1)])
+    await db.bids.create_index([("job_id", 1), ("worker_id", 1)])
+    await db.threads.create_index("thread_id", unique=True)
+    await db.messages.create_index([("thread_id", 1), ("created_at", 1)])
+    await db.user_sessions.create_index("session_token", unique=True)
+    await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
+    await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+    await db.payments.create_index("session_id")
+    logger.info("LocalTasker startup complete")
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
