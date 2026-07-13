@@ -1,0 +1,176 @@
+{
+  "app_name": "LocalTasker",
+  "personality": "1 iOS-Native Clean",
+  "personality_one_liner": "Trustworthy, approachable, and locally grounded, relying on crisp native layouts framed by warm sage accents.",
+  "color": {
+    "surface": "#FDFDFB",
+    "onSurface": "#1C1C1A",
+    "surfaceSecondary": "#FFFFFF",
+    "onSurfaceSecondary": "#3A3A38",
+    "surfaceTertiary": "#F4F4F0",
+    "onSurfaceTertiary": "#5C5C58",
+    "surfaceInverse": "#1C1C1A",
+    "onSurfaceInverse": "#FDFDFB",
+    "brand": "#4A6B52",
+    "brandPrimary": "#4A6B52",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#D8E2DA",
+    "onBrandSecondary": "#2A4530",
+    "brandTertiary": "#EAF0EB",
+    "onBrandTertiary": "#2A4530",
+    "success": "#3C6E47",
+    "onSuccess": "#FFFFFF",
+    "warning": "#D48D3A",
+    "onWarning": "#1C1C1A",
+    "error": "#C94A4A",
+    "onError": "#FFFFFF",
+    "info": "#4A6B52",
+    "onInfo": "#FFFFFF",
+    "border": "#E6E6E2",
+    "borderStrong": "#D1D1CB",
+    "divider": "#F4F4F0"
+  },
+  "typography": {
+    "displayFontFamily": "Plus Jakarta Sans",
+    "textFontFamily": "Plus Jakarta Sans",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous vertical breathing room. Cards and list items are separated by lg or xl padding. Strict safe area adherence. No orphaned components in half-width flex spaces.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": "1",
+  "navigation": "bottom_tabs",
+  "icon_set": "Ionicons",
+  "glassmorphism": {
+    "enabled": "true",
+    "do's": [
+      "Bottom tab bar when content scrolls behind it",
+      "Sticky headers over scrolling content",
+      "Featured card text overlays",
+      "Floating Action Buttons"
+    ],
+    "dont's": [
+      "Every button",
+      "List rows",
+      "Form inputs",
+      "Dense lists"
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Onboarding",
+      "purpose": "Establish trust and clarify the value proposition of hiring local help or finding flexible work.",
+      "states": {
+        "loading": "Centered brand spinner",
+        "empty": "N/A",
+        "error": "Standard alert toast"
+      },
+      "layout": "Full-screen scenes with large imagery at the top. Gradient scrim overlay (vertical, transparent to surface) leading to a bottom sheet-like text area holding the value prop and Auth/Google login buttons."
+    },
+    {
+      "name": "Home Feed",
+      "purpose": "Discover local jobs or browse service categories based on location.",
+      "states": {
+        "loading": "Skeleton cards mimicking job items",
+        "empty": "Illustration with 'No jobs found in your area yet. Check back later!' + primary CTA to 'Post a Job'",
+        "error": "Error message with 'Retry' CTA"
+      },
+      "layout": "Header with current location and downward chevron. Sticky search bar. Promotional banner section (abstract background with text). Horizontal scroll of category chips/cards (Cleaning, Moving). Vertical list of 'Nearby Jobs' below it, implemented as clean cards displaying job title, location, distance, budget range, and time."
+    },
+    {
+      "name": "Job Detail & Bidding",
+      "purpose": "View job specifics and place a bid or view incoming bids if you're the poster.",
+      "states": {
+        "loading": "Spinner in header, skeleton text",
+        "empty": "If poster: 'No bids yet.'",
+        "error": "Failed to load job details, Retry CTA"
+      },
+      "layout": "Header with Job Title, Poster's rating/trust badges, and Location. Active Auction Status area highlighting time remaining and current highest/lowest bid. Sticky footer containing the Bid Action Zone: +/- stepper controls for amount and a large pill 'Place Bid' CTA."
+    },
+    {
+      "name": "Chat",
+      "purpose": "Real-time communication between the requester and worker.",
+      "states": {
+        "loading": "Skeleton message bubbles",
+        "empty": "Start of conversation visual with quick-reply suggestions",
+        "error": "Failed to send message indicator next to bubble"
+      },
+      "layout": "Native message bubble layout. Header with other user's name and 'View Job' link. Input area with glassmorphism sticky at the bottom."
+    },
+    {
+      "name": "Profile",
+      "purpose": "Manage identity, switch between worker/customer modes, and view reviews.",
+      "states": {
+        "loading": "Skeleton profile details",
+        "empty": "N/A",
+        "error": "Failed to load profile details"
+      },
+      "layout": "Cover image with profile avatar centered. Toggle segmented control for 'As Customer' / 'As Worker'. List view of skills, bio, ratings, and past reviews."
+    }
+  ],
+  "images": {
+    "hero_cleaning": {
+      "url": "https://images.unsplash.com/photo-1603712725038-e9334ae8f39f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwxfHxob3VzZSUyMGNsZWFuaW5nJTIwc2VydmljZSUyMHBlcnNvbiUyMHdvcmtpbmd8ZW58MHx8fHwxNzgzOTY3NTg1fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Silhouette of house cleaning service person"
+    },
+    "hero_gardening": {
+      "url": "https://images.unsplash.com/photo-1601001815894-4bb6c81416d7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTZ8MHwxfHNlYXJjaHwxfHxnYXJkZW5pbmclMjBzZXJ2aWNlJTIwd29ya2luZ3xlbnwwfHx8fDE3ODM5Njc1ODV8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Gardening service worker tending to plants"
+    },
+    "hero_moving": {
+      "url": "https://images.unsplash.com/photo-1614359835514-92f8ba196357?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTB8MHwxfHNlYXJjaHwxfHxtb3ZpbmclMjBib3hlcyUyMHNlcnZpY2UlMjB0cnVja3xlbnwwfHx8fDE3ODM5Njc1ODV8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Movers handling a frame next to a moving truck"
+    },
+    "abstract_background": {
+      "url": "https://images.unsplash.com/photo-1704975986930-0c09f513c985?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdlb21ldHJpYyUyMHNoYXBlcyUyMDNkJTIwcGFzdGVsJTIwZ3JlZW4lMjBhbmQlMjBiZWlnZSUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzgzOTY3NTkxfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Abstract pastel green and beige 3d background"
+    },
+    "avatar_handyman": {
+      "url": "https://images.unsplash.com/photo-1649769069590-268b0b994462?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzd8MHwxfHNlYXJjaHwxfHxzbWlsaW5nJTIwaGFuZHltYW4lMjBvciUyMHNlcnZpY2UlMjB3b3JrZXIlMjBwb3J0cmFpdHxlbnwwfHx8fDE3ODM5Njc1OTF8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Smiling handyman portrait holding tools"
+    },
+    "avatar_woman": {
+      "url": "https://images.unsplash.com/photo-1580489944761-15a19d654956?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTZ8MHwxfHNlYXJjaHwxfHxzbWlsaW5nJTIwd29tYW4lMjBwb3J0cmFpdCUyMGNsZWFyJTIwYmFja2dyb3VuZHxlbnwwfHx8fDE3ODM5Njc1OTB8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Smiling woman portrait against clear background"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Always enforce native layout structures with safe areas respected. No content should bleed under device notches.",
+    "Do not use indigo, blue, or purple anywhere; use the provided sage green (brandPrimary: #4A6B52) or near-black tokens.",
+    "Use glassmorphism (expo-blur) correctly on sticky footers (like the Place Bid CTA) and bottom tabs where content scrolls beneath.",
+    "Render image overlays with gradient scrims where text sits on top (e.g., onboarding, profile banners).",
+    "Bidding UI requires prominent trust signals (e.g., ratings/verified icons next to the requester's name) and a clear, highly visible action zone.",
+    "Add iOS/Android haptic feedback to primary interactions (Place Bid, Confirm, Tab Switch)."
+  ]
+}
