@@ -2,7 +2,7 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { View, StyleSheet } from 'react-native';
-import { colors, spacing } from '@/src/theme/tokens';
+import { colors } from '@/src/theme/tokens';
 
 export default function TabsLayout() {
   return (
@@ -24,21 +24,24 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="home"
         options={{
-          title: 'Explore',
-          tabBarIcon: ({ color, size }) => <Ionicons name="compass-outline" size={size} color={color} />,
+          title: 'Jobs',
+          tabBarButtonTestID: 'tab-jobs',
+          tabBarIcon: ({ color, size }) => <Ionicons name="briefcase-outline" size={size} color={color} />,
         }}
       />
       <Tabs.Screen
-        name="my-jobs"
+        name="market"
         options={{
-          title: 'My Jobs',
-          tabBarIcon: ({ color, size }) => <Ionicons name="briefcase-outline" size={size} color={color} />,
+          title: 'Market',
+          tabBarButtonTestID: 'tab-market',
+          tabBarIcon: ({ color, size }) => <Ionicons name="storefront-outline" size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="post"
         options={{
           title: 'Post',
+          tabBarButtonTestID: 'tab-post',
           tabBarIcon: ({ focused }) => (
             <View style={[styles.postFab, focused && { transform: [{ scale: 1.05 }] }]}>
               <Ionicons name="add" size={26} color={colors.onBrandPrimary} />
@@ -50,6 +53,7 @@ export default function TabsLayout() {
         name="chats"
         options={{
           title: 'Chats',
+          tabBarButtonTestID: 'tab-chats',
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubbles-outline" size={size} color={color} />,
         }}
       />
@@ -57,9 +61,11 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: 'Profile',
+          tabBarButtonTestID: 'tab-profile',
           tabBarIcon: ({ color, size }) => <Ionicons name="person-circle-outline" size={size} color={color} />,
         }}
       />
+      <Tabs.Screen name="my-jobs" options={{ href: null }} />
     </Tabs>
   );
 }

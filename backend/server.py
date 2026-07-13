@@ -9,7 +9,10 @@ import uuid
 import bcrypt
 import jwt
 import httpx
-import stripe
+from emergentintegrations.payments.stripe.checkout import (
+    StripeCheckout,
+    CheckoutSessionRequest,
+)
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional, Dict, Any
@@ -26,8 +29,9 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'localtasker-dev-secret-change-in-prod
 JWT_ALGO = 'HS256'
 STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', '')
 FRONTEND_URL = os.environ.get('FRONTEND_URL', '')
+stripe_checkout: Optional[StripeCheckout] = None
 if STRIPE_API_KEY:
-    stripe.api_key = STRIPE_API_KEY
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -176,6 +180,41 @@ class ReviewIn(BaseModel):
 
 class MessageIn(BaseModel):
     text: str
+
+
+class ListingCreateIn(BaseModel):
+    title: str
+    description: str
+    category: str
+    listing_type: str = "sell"  # 'sell' | 'giveaway'
+    price: float = 0.0
+    currency: str = "USD"
+    city: str
+    area: str
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    photos: Optional[List[str]] = None
+
+
+class ListingUpdateIn(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    listing_type: Optional[str] = None
+    price: Optional[float] = None
+    city: Optional[str] = None
+    area: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    photos: Optional[List[str]] = None
+    status: Optional[str] = None  # active, reserved, sold, removed
+
+
+class ReportIn(BaseModel):
+    target_type: str  # 'listing' | 'user' | 'job'
+    target_id: str
+    reason: str
+    details: Optional[str] = None
 
 
 # --------------------- Auth Routes ---------------------
@@ -710,51 +749,46 @@ async def start_checkout(job_id: str, request: Request, authorization: Optional[
         raise HTTPException(status_code=400, detail="Hire a worker before paying")
     if job.get("payment_status") in ("paid", "cash_paid"):
         return {"payment_status": job["payment_status"], "already": True}
-    if not STRIPE_API_KEY:
+    if not stripe_checkout:
         raise HTTPException(status_code=500, detail="Payments not configured")
 
-    amount_cents = int(round(float(job["budget"]) * 100))
+    amount = float(job["budget"])
     currency = (job.get("currency") or "USD").lower()
     frontend = FRONTEND_URL or str(request.base_url).rstrip("/")
-    success = f"{frontend}/job/{job_id}?payment=success"
+    success = f"{frontend}/job/{job_id}?payment=success&session_id={{CHECKOUT_SESSION_ID}}"
     cancel = f"{frontend}/job/{job_id}?payment=cancelled"
 
-    session = stripe.checkout.Session.create(
-        mode="payment",
+    req = CheckoutSessionRequest(
+        amount=amount,
+        currency=currency,
         success_url=success,
         cancel_url=cancel,
-        line_items=[{
-            "quantity": 1,
-            "price_data": {
-                "currency": currency,
-                "unit_amount": amount_cents,
-                "product_data": {
-                    "name": f"Payment for: {job['title']}",
-                    "metadata": {"job_id": job_id},
-                },
-            },
-        }],
         metadata={
             "job_id": job_id,
             "poster_id": job["poster_id"],
             "worker_id": job.get("hired_worker_id") or "",
         },
     )
+    try:
+        session = await stripe_checkout.create_checkout_session(req)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe error: {e}")
+
     await db.jobs.update_one(
         {"job_id": job_id},
-        {"$set": {"stripe_session_id": session.id, "payment_status": "pending"}},
+        {"$set": {"stripe_session_id": session.session_id, "payment_status": "pending"}},
     )
     await db.payments.insert_one({
         "payment_id": gen_id("pay"),
         "job_id": job_id,
-        "session_id": session.id,
-        "amount": amount_cents,
+        "session_id": session.session_id,
+        "amount": amount,
         "currency": currency,
         "status": "pending",
         "method": "online",
         "created_at": now_utc(),
     })
-    return {"checkout_url": session.url, "session_id": session.id}
+    return {"checkout_url": session.url, "session_id": session.session_id}
 
 
 @api_router.get("/jobs/{job_id}/pay/status")
@@ -765,10 +799,13 @@ async def payment_status_check(job_id: str, authorization: Optional[str] = Heade
         raise HTTPException(status_code=404, detail="Job not found")
     # Poll Stripe if we have a session id and status still pending
     sid = job.get("stripe_session_id")
-    if sid and STRIPE_API_KEY and job.get("payment_status") not in ("paid", "cash_paid"):
+    if sid and stripe_checkout and job.get("payment_status") not in ("paid", "cash_paid"):
         try:
-            sess = stripe.checkout.Session.retrieve(sid)
-            if sess.get("payment_status") == "paid":
+            result = await stripe_checkout.get_checkout_status(sid)
+            payment_status = getattr(result, "payment_status", None) or (
+                "paid" if getattr(result, "status", None) == "complete" else None
+            )
+            if payment_status == "paid":
                 await db.jobs.update_one(
                     {"job_id": job_id},
                     {"$set": {"payment_status": "paid", "paid_at": now_utc()}},
@@ -831,6 +868,201 @@ async def mark_all_read(authorization: Optional[str] = Header(None)):
     return {"ok": True}
 
 
+# --------------------- Marketplace (Listings) ---------------------
+LISTING_CATEGORIES = [
+    {"key": "furniture", "label": "Furniture", "icon": "bed-outline"},
+    {"key": "electronics", "label": "Electronics", "icon": "phone-portrait-outline"},
+    {"key": "household", "label": "Household", "icon": "home-outline"},
+    {"key": "clothing", "label": "Clothing", "icon": "shirt-outline"},
+    {"key": "books", "label": "Books", "icon": "book-outline"},
+    {"key": "kids", "label": "Kids & Baby", "icon": "happy-outline"},
+    {"key": "sports", "label": "Sports", "icon": "bicycle-outline"},
+    {"key": "garden", "label": "Garden", "icon": "leaf-outline"},
+    {"key": "other", "label": "Other", "icon": "grid-outline"},
+]
+
+
+@api_router.post("/listings")
+async def create_listing(body: ListingCreateIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    listing_type = body.listing_type if body.listing_type in ("sell", "giveaway") else "sell"
+    price = 0.0 if listing_type == "giveaway" else max(0.0, float(body.price or 0))
+    item_id = gen_id("lst")
+    listing = {
+        "listing_id": item_id,
+        "seller_id": user["user_id"],
+        "seller_name": user.get("name", ""),
+        "seller_avatar": user.get("avatar_url", ""),
+        "title": body.title,
+        "description": body.description,
+        "category": body.category,
+        "listing_type": listing_type,
+        "price": price,
+        "currency": body.currency or "USD",
+        "city": body.city,
+        "area": body.area,
+        "lat": body.lat,
+        "lng": body.lng,
+        "photos": body.photos or [],
+        "status": "active",
+        "created_at": now_utc(),
+    }
+    await db.listings.insert_one(listing)
+    listing.pop("_id", None)
+    return listing
+
+
+@api_router.get("/listings")
+async def list_listings(
+    city: Optional[str] = None,
+    category: Optional[str] = None,
+    listing_type: Optional[str] = None,  # 'sell' | 'giveaway' | 'all'
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
+    q: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+):
+    await require_user(authorization)
+    query: Dict[str, Any] = {"status": "active"}
+    if city:
+        query["city"] = {"$regex": f"^{city}$", "$options": "i"}
+    if category and category != "All":
+        query["category"] = category
+    if listing_type and listing_type in ("sell", "giveaway"):
+        query["listing_type"] = listing_type
+    if q:
+        query["$or"] = [
+            {"title": {"$regex": q, "$options": "i"}},
+            {"description": {"$regex": q, "$options": "i"}},
+        ]
+    items = await db.listings.find(query, {"_id": 0, "photos": {"$slice": 1}}).sort("created_at", -1).to_list(200)
+    if lat is not None and lng is not None:
+        for it in items:
+            if it.get("lat") is not None and it.get("lng") is not None:
+                it["distance_km"] = round(haversine_km(lat, lng, it["lat"], it["lng"]), 2)
+            else:
+                it["distance_km"] = None
+        items.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
+    return items
+
+
+@api_router.get("/listings/mine")
+async def my_listings(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    items = await db.listings.find(
+        {"seller_id": user["user_id"]}, {"_id": 0, "photos": {"$slice": 1}}
+    ).sort("created_at", -1).to_list(200)
+    return items
+
+
+@api_router.get("/listings/{listing_id}")
+async def get_listing(listing_id: str, authorization: Optional[str] = Header(None)):
+    await require_user(authorization)
+    it = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    if not it:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    # attach seller basic profile with rating
+    seller = await db.users.find_one(
+        {"user_id": it["seller_id"]},
+        {"_id": 0, "password_hash": 0},
+    )
+    if seller:
+        it["seller"] = {
+            "user_id": seller["user_id"],
+            "name": seller.get("name", ""),
+            "avatar_url": seller.get("avatar_url", ""),
+            "rating_avg": seller.get("rating_avg", 0),
+            "rating_count": seller.get("rating_count", 0),
+            "city": seller.get("city", ""),
+        }
+    return it
+
+
+@api_router.patch("/listings/{listing_id}")
+async def update_listing(listing_id: str, body: ListingUpdateIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    it = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    if not it:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    if it["seller_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only seller can edit")
+    updates = {k: v for k, v in body.dict().items() if v is not None}
+    if "listing_type" in updates and updates["listing_type"] not in ("sell", "giveaway"):
+        updates.pop("listing_type")
+    if updates.get("listing_type") == "giveaway":
+        updates["price"] = 0.0
+    if "status" in updates and updates["status"] not in ("active", "reserved", "sold", "removed"):
+        updates.pop("status")
+    if updates:
+        await db.listings.update_one({"listing_id": listing_id}, {"$set": updates})
+    updated = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    return updated
+
+
+@api_router.delete("/listings/{listing_id}")
+async def delete_listing(listing_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    it = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    if not it:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    if it["seller_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only seller can delete")
+    await db.listings.delete_one({"listing_id": listing_id})
+    return {"ok": True}
+
+
+# Threads for listings (extends existing thread system)
+@api_router.post("/listings/{listing_id}/thread")
+async def open_listing_thread(listing_id: str, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    it = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    if not it:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    if it["seller_id"] == user["user_id"]:
+        raise HTTPException(status_code=400, detail="You cannot chat with yourself")
+    ids = sorted([user["user_id"], it["seller_id"]])
+    tid = f"lth_{listing_id}_{ids[0]}_{ids[1]}"
+    existing = await db.threads.find_one({"thread_id": tid}, {"_id": 0})
+    if not existing:
+        thread = {
+            "thread_id": tid,
+            "listing_id": listing_id,
+            "job_id": None,
+            "job_title": it["title"],
+            "participants": ids,
+            "last_message": "",
+            "last_message_at": now_utc(),
+            "created_at": now_utc(),
+        }
+        await db.threads.insert_one(thread)
+        existing = thread
+        existing.pop("_id", None)
+    return existing
+
+
+# --------------------- Reports (Safety) ---------------------
+@api_router.post("/reports")
+async def create_report(body: ReportIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    if body.target_type not in ("listing", "user", "job"):
+        raise HTTPException(status_code=400, detail="Invalid target type")
+    if not body.reason.strip():
+        raise HTTPException(status_code=400, detail="Reason required")
+    report = {
+        "report_id": gen_id("rep"),
+        "reporter_id": user["user_id"],
+        "target_type": body.target_type,
+        "target_id": body.target_id,
+        "reason": body.reason,
+        "details": body.details or "",
+        "status": "open",
+        "created_at": now_utc(),
+    }
+    await db.reports.insert_one(report)
+    report.pop("_id", None)
+    return report
+
+
 # --------------------- Meta ---------------------
 @api_router.get("/meta/categories")
 async def categories():
@@ -845,7 +1077,8 @@ async def categories():
             {"key": "petcare", "label": "Pet Care", "icon": "paw-outline"},
             {"key": "tutoring", "label": "Tutoring", "icon": "book-outline"},
             {"key": "other", "label": "Other", "icon": "grid-outline"},
-        ]
+        ],
+        "listing_categories": LISTING_CATEGORIES,
     }
 
 
@@ -882,6 +1115,10 @@ async def startup():
     await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.payments.create_index("session_id")
+    await db.listings.create_index("listing_id", unique=True)
+    await db.listings.create_index([("created_at", -1)])
+    await db.listings.create_index([("city", 1), ("category", 1)])
+    await db.reports.create_index([("created_at", -1)])
     logger.info("LocalTasker startup complete")
 
 
