@@ -4,14 +4,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { colors, radius, spacing, typography, shadows } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 export default function PostChooser() {
   const router = useRouter();
+  const { t } = useI18n();
   return (
     <View style={styles.root} testID="post-chooser-screen">
       <SafeAreaView edges={['top']} style={styles.header}>
-        <Text style={styles.h1}>What are you posting?</Text>
-        <Text style={styles.sub}>Get help from your neighbors or offer something to the community.</Text>
+        <Text style={styles.h1}>{t('post.chooserTitle')}</Text>
+        <Text style={styles.sub}>{t('post.chooserSub')}</Text>
       </SafeAreaView>
       <ScrollView contentContainerStyle={{ padding: spacing.lg }}>
         <Pressable
@@ -23,8 +25,8 @@ export default function PostChooser() {
             <Ionicons name="briefcase" size={28} color={colors.onBrandPrimary} />
           </View>
           <View style={{ flex: 1, marginLeft: spacing.lg }}>
-            <Text style={styles.optionTitle}>Post a job</Text>
-            <Text style={styles.optionSub}>Need cleaning, moving, repairs, or help? Post it & get offers from nearby workers.</Text>
+            <Text style={styles.optionTitle}>{t('post.postJob')}</Text>
+            <Text style={styles.optionSub}>{t('post.postJobSub')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={22} color={colors.muted} />
         </Pressable>
@@ -38,17 +40,15 @@ export default function PostChooser() {
             <Ionicons name="storefront" size={28} color={colors.onBrandSecondary} />
           </View>
           <View style={{ flex: 1, marginLeft: spacing.lg }}>
-            <Text style={styles.optionTitle}>Sell or give away an item</Text>
-            <Text style={styles.optionSub}>List items you want to sell — or offer for free to someone nearby.</Text>
+            <Text style={styles.optionTitle}>{t('post.postItem')}</Text>
+            <Text style={styles.optionSub}>{t('post.postItemSub')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={22} color={colors.muted} />
         </Pressable>
 
         <View style={styles.tipCard}>
           <Ionicons name="bulb-outline" size={18} color={colors.brandPrimary} />
-          <Text style={styles.tipText}>
-            Posting is free. You can chat with anyone interested and choose who to work with.
-          </Text>
+          <Text style={styles.tipText}>{t('post.tip')}</Text>
         </View>
       </ScrollView>
     </View>

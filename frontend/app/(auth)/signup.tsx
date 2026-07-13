@@ -108,7 +108,7 @@ export default function Signup() {
         <ScrollView contentContainerStyle={{ padding: spacing.xl }} keyboardShouldPersistTaps="handled">
           {step === 1 ? (
             <>
-              <Text style={styles.h1}>Join I&apos;mIn</Text>
+              <Text style={styles.h1}>Join Luvio</Text>
               <Text style={styles.sub}>We&apos;ll verify your phone with a one-time code.</Text>
 
               <TextField testID="signup-name-input" label="Full name" value={name} onChangeText={setName} placeholder="Alex Johnson" />
@@ -128,7 +128,7 @@ export default function Signup() {
                 secureTextEntry placeholder="Min 6 characters"
               />
 
-              <Text style={styles.section}>I want to use I&apos;mIn as</Text>
+              <Text style={styles.section}>I want to use Luvio as</Text>
               <View style={{ gap: spacing.sm }}>
                 {ACCOUNT_TYPES.map(a => {
                   const sel = accountType === a.key;

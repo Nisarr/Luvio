@@ -8,6 +8,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { apiFetch } from '@/src/api/client';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { Button } from '@/src/components/Button';
+import { useI18n, LANGUAGES } from '@/src/i18n';
 
 type Review = { rating: number; comment: string; reviewer_name: string; created_at: string };
 type FullUser = any & { reviews?: Review[] };
@@ -15,6 +16,8 @@ type FullUser = any & { reviews?: Review[] };
 export default function Profile() {
   const { user, token, logout, setUser } = useAuth();
   const router = useRouter();
+  const { t, lang } = useI18n();
+  const currentLang = LANGUAGES.find(l => l.code === lang);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user?.name || '');
   const [bio, setBio] = useState(user?.bio || '');
@@ -186,26 +189,36 @@ export default function Profile() {
         ) : (
           <View>
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Activity</Text>
+              <Text style={styles.cardTitle}>{t('profile.activity')}</Text>
               <Pressable style={styles.activityRow} onPress={() => router.push('/(tabs)/my-jobs' as any)} testID="profile-my-jobs">
                 <View style={styles.activityIcon}><Ionicons name="briefcase-outline" size={18} color={colors.onBrandTertiary} /></View>
-                <Text style={styles.activityText}>My jobs (posted & bidded)</Text>
+                <Text style={styles.activityText}>{t('profile.myJobs')}</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.muted} />
               </Pressable>
               <Pressable style={styles.activityRow} onPress={() => router.push('/my-listings' as any)} testID="profile-my-listings">
                 <View style={styles.activityIcon}><Ionicons name="storefront-outline" size={18} color={colors.onBrandTertiary} /></View>
-                <Text style={styles.activityText}>My listings</Text>
+                <Text style={styles.activityText}>{t('profile.myListings')}</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.muted} />
               </Pressable>
               <Pressable style={styles.activityRow} onPress={() => router.push('/notifications' as any)} testID="profile-notifications">
                 <View style={styles.activityIcon}><Ionicons name="notifications-outline" size={18} color={colors.onBrandTertiary} /></View>
-                <Text style={styles.activityText}>Notifications</Text>
+                <Text style={styles.activityText}>{t('profile.notifications')}</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/language' as any)} testID="profile-language">
+                <View style={styles.activityIcon}><Ionicons name="language-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.activityText}>{t('profile.language')}</Text>
+                  <Text style={{ color: colors.muted, fontSize: typography.size.sm, marginTop: 2 }}>
+                    {currentLang?.flag} {currentLang?.native}
+                  </Text>
+                </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.muted} />
               </Pressable>
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>About</Text>
+              <Text style={styles.cardTitle}>{t('profile.aboutTitle')}</Text>
               <Text style={styles.body}>{user.bio || 'No bio yet.'}</Text>
               <View style={styles.metaRow}>
                 <Ionicons name="location-outline" size={14} color={colors.muted} />
@@ -253,7 +266,7 @@ export default function Profile() {
 
             <Pressable style={styles.logoutBtn} onPress={logout} testID="profile-logout">
               <Ionicons name="log-out-outline" size={18} color={colors.error} />
-              <Text style={styles.logoutText}>Log out</Text>
+              <Text style={styles.logoutText}>{t('profile.logout')}</Text>
             </Pressable>
           </View>
         )}

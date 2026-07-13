@@ -3,8 +3,10 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { View, StyleSheet } from 'react-native';
 import { colors } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 export default function TabsLayout() {
+  const { t } = useI18n();
   return (
     <Tabs
       screenOptions={{
@@ -24,7 +26,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="home"
         options={{
-          title: 'Jobs',
+          title: t('tabs.jobs'),
           tabBarButtonTestID: 'tab-jobs',
           tabBarIcon: ({ color, size }) => <Ionicons name="briefcase-outline" size={size} color={color} />,
         }}
@@ -32,7 +34,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="market"
         options={{
-          title: 'Market',
+          title: t('tabs.market'),
           tabBarButtonTestID: 'tab-market',
           tabBarIcon: ({ color, size }) => <Ionicons name="storefront-outline" size={size} color={color} />,
         }}
@@ -40,7 +42,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="post"
         options={{
-          title: 'Post',
+          title: t('tabs.post'),
           tabBarButtonTestID: 'tab-post',
           tabBarIcon: ({ focused }) => (
             <View style={[styles.postFab, focused && { transform: [{ scale: 1.05 }] }]}>
@@ -52,7 +54,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="chats"
         options={{
-          title: 'Chats',
+          title: t('tabs.chats'),
           tabBarButtonTestID: 'tab-chats',
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubbles-outline" size={size} color={color} />,
         }}
@@ -60,7 +62,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: t('tabs.profile'),
           tabBarButtonTestID: 'tab-profile',
           tabBarIcon: ({ color, size }) => <Ionicons name="person-circle-outline" size={size} color={color} />,
         }}

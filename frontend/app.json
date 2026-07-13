@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "I'mIn",
+    "name": "Luvio",
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -48,7 +48,8 @@
         {
           "locationAlwaysAndWhenInUsePermission": "Find local jobs and workers nearby"
         }
-      ]
+      ],
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": true

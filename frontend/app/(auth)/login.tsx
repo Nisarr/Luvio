@@ -9,12 +9,14 @@ import { Button } from '@/src/components/Button';
 import { TextField } from '@/src/components/TextField';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 const HERO = 'https://images.unsplash.com/photo-1603712725038-e9334ae8f39f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwxfHxob3VzZSUyMGNsZWFuaW5nJTIwc2VydmljZSUyMHBlcnNvbiUyMHdvcmtpbmd8ZW58MHx8fHwxNzgzOTY3NTg1fDA&ixlib=rb-4.1.0&q=85';
 
 export default function Login() {
   const router = useRouter();
   const { login, loginGoogle } = useAuth();
+  const { t } = useI18n();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -49,7 +51,7 @@ export default function Login() {
           <View style={styles.brandBadge}>
             <Ionicons name="hammer" size={16} color={colors.onBrandPrimary} />
           </View>
-          <Text style={styles.brandName}>I&apos;mIn</Text>
+          <Text style={styles.brandName}>Luvio</Text>
         </SafeAreaView>
       </View>
 
@@ -58,41 +60,41 @@ export default function Login() {
         style={styles.formWrap}
       >
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: spacing.xxl }}>
-          <Text style={styles.h1}>Welcome back</Text>
-          <Text style={styles.sub}>Find help nearby or earn from local jobs</Text>
+          <Text style={styles.h1}>{t('auth.welcomeBack')}</Text>
+          <Text style={styles.sub}>{t('brand.tagline')}</Text>
 
           <TextField
             testID="login-email-input"
-            label="Email or phone"
+            label={t('auth.emailOrPhone')}
             value={identifier}
             onChangeText={setIdentifier}
             keyboardType="email-address"
             autoCapitalize="none"
-            placeholder="you@example.com or +1 555…"
+            placeholder={t('auth.emailOrPhonePlaceholder')}
           />
           <TextField
             testID="login-password-input"
-            label="Password"
+            label={t('auth.password')}
             value={password}
             onChangeText={setPassword}
             secureTextEntry
-            placeholder="••••••••"
+            placeholder={t('auth.passwordPlaceholder')}
           />
           <Pressable style={{ alignSelf: 'flex-end', marginTop: -4 }} onPress={() => router.push('/(auth)/forgot')} testID="login-forgot">
-            <Text style={styles.forgotText}>Forgot password?</Text>
+            <Text style={styles.forgotText}>{t('auth.forgotPassword')}</Text>
           </Pressable>
           {error ? <Text style={styles.errorText} testID="login-error">{error}</Text> : null}
 
           <View style={{ height: spacing.md }} />
-          <Button testID="login-submit-button" title="Log in" onPress={handleLogin} loading={loading} />
+          <Button testID="login-submit-button" title={t('auth.login')} onPress={handleLogin} loading={loading} />
 
           <View style={styles.divider}>
-            <View style={styles.line} /><Text style={styles.orText}>or</Text><View style={styles.line} />
+            <View style={styles.line} /><Text style={styles.orText}>{t('auth.or')}</Text><View style={styles.line} />
           </View>
 
           <Button
             testID="login-google-button"
-            title="Continue with Google"
+            title={t('auth.continueWithGoogle')}
             variant="outline"
             onPress={handleGoogle}
             loading={googleLoading}
@@ -101,7 +103,7 @@ export default function Login() {
 
           <Pressable style={styles.signupLink} onPress={() => router.push('/(auth)/signup')} testID="go-signup">
             <Text style={styles.signupText}>
-              Don&apos;t have an account? <Text style={{ color: colors.brandPrimary, fontWeight: '700' }}>Sign up</Text>
+              {t('auth.noAccount')}<Text style={{ color: colors.brandPrimary, fontWeight: '700' }}>{t('auth.signup')}</Text>
             </Text>
           </Pressable>
         </ScrollView>
