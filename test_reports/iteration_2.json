@@ -1,0 +1,60 @@
+{
+  "summary": "Iteration 2 regression + coverage expansion for I'mIn MVP. Backend: 33/34 pytest PASSED. Extended coverage added in test_imin_extras.py: job creation with photos base64 + notes + payment_method (online/cash), list-jobs excludes photos payload, checkout auth guard (403 for non-poster), checkout requires hired worker (400), mark-cash flow flips payment_status=cash_paid, review guards (400 if not completed, rating clamped to 1..5), users/{id} returns reviews[] and excludes password_hash/_id, notifications kinds (new_bid to poster, hired to worker), notifications read-all marks unread=0. FAILED: POST /api/jobs/{id}/pay/checkout returns 500 — Stripe SDK rejects STRIPE_API_KEY='sk_test_emergent' with 'Invalid API Key provided'. Frontend (mobile 390x844): confirmed no regressions — login/signup renders (Welcome back + email/password + Continue with Google + Sign up link), signup creates a user and lands on /home, home shows horizontal category chips (All, Cleaning, Gardening, Moving, Repairs, Delivery, Assembly, Pet Care, Tutoring, Other), search input, 'Set your city' location button, bell icon, job cards from prior seed data, and the tab bar (Explore/My Jobs/Post/Chats/Profile) with the green + FAB. Notifications screen renders with 'No notifications yet' empty state + 'Mark all read' action + back button. No React Native red-screen. Only benign RN-Web deprecation warnings (shadow*, pointerEvents). Deprecated packages check: none of expo-av, expo-barcode-scanner, expo-background-fetch are used.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/jobs/{job_id}/pay/checkout", "issue": "500 Internal Server Error — Stripe SDK raises stripe._error.AuthenticationError: 'Invalid API Key provided: sk_test_****gent'. STRIPE_API_KEY='sk_test_emergent' in /app/backend/.env is a placeholder, not a real Stripe test key. Payment initiation cannot return a checkout_url as required. Fix: either (a) swap to the `emergentintegrations` library which brokers Stripe via Emergent's demo backend, or (b) inject a real Stripe test key (sk_test_...). Current code path in server.py:722 calls stripe.checkout.Session.create() directly.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/jobs/{id}/review", "issue": "No dedup guard — same reviewer can submit multiple reviews for same job, inflating rating_count. Consider unique index on {job_id, reviewer_id} or upsert-by-key."},
+      {"endpoint": "GET /api/jobs & GET /api/jobs/mine", "issue": "N+1 count_documents per job for bid_count. Fine for MVP; consider $lookup aggregation at scale."},
+      {"endpoint": "server.py get_user_from_token", "issue": "Broad `except Exception: pass` after JWT decode can mask non-JWT errors."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "(tabs)/_layout.tsx tab bar items", "issue": "Bottom tab buttons (Explore/My Jobs/Post/Chats/Profile) still have NO tabBarButtonTestID / testID. Tests must fall back to text selectors. Reference: /app/frontend/app/(tabs)/_layout.tsx:24-62.", "testID": "missing tab-explore/tab-my-jobs/tab-post/tab-chats/tab-profile", "priority": "MEDIUM"},
+      {"component": "Hire/Complete confirmation", "issue": "Uses native Alert.alert which does not render on web preview. Backend flow verified via pytest; UI confirmation could not be exercised on web. Reference: /app/frontend/app/job/[id].tsx.", "testID": "n/a", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Post job → Pay online → Stripe Checkout", "issue": "Frontend cannot reach Stripe hosted checkout because backend /pay/checkout returns 500 (invalid Stripe API key). Cash payment flow works end-to-end (mark-cash → payment_status=cash_paid).", "affected_testIDs": ["job-pay-online-btn"]}
+    ],
+    "design_issues": [
+      {"screen": "login/signup/home/notifications", "issues": ["Layout, contrast, spacing, touch targets all look good at 390x844.", "Category chips scroll horizontally without wrapping.", "Job cards show icon/title/location/hours/time/price/bid-count clearly."]}
+    ],
+    "react_native_issues": [
+      {"component": "react-native-web (global)", "issue": "Console warning: 'shadow*' style props deprecated — use boxShadow. Non-blocking. Likely from theme tokens / _layout.tsx postFab shadow*."},
+      {"component": "react-native-web (global)", "issue": "Console warning: props.pointerEvents deprecated — use style.pointerEvents. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_imin_api.py",
+    "/app/backend/tests/test_imin_extras.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "HIGH: Fix Stripe checkout — replace direct `import stripe; stripe.checkout.Session.create(...)` in server.py:701-757 with the `emergentintegrations` Stripe helper (uses sk_test_emergent as an Emergent-brokered key), OR set a real Stripe test key (sk_test_...) in /app/backend/.env. Then re-run test_imin_extras.py::TestPayments::test_checkout_returns_url.",
+    "MEDIUM: Add tabBarButtonTestID (or wrap tabBarButton) in app/(tabs)/_layout.tsx for each Tabs.Screen so E2E tests can tap tabs reliably.",
+    "LOW: Add dedup guard on POST /api/jobs/{id}/review (unique {job_id,reviewer_id} index or find_one check) to prevent rating inflation.",
+    "LOW: Replace Alert.alert on Hire/Complete with a cross-platform modal so web preview + tests can drive the flow visually.",
+    "LOW: Migrate shadow* → boxShadow and props.pointerEvents → style.pointerEvents in shared style tokens to silence RN-Web warnings."
+  ],
+  "critical_code_review_comments": [
+    "server.py:29-30: stripe.api_key set unconditionally when STRIPE_API_KEY truthy — no validation that the key is a real Stripe secret. Recommend calling stripe.Account.retrieve() at startup to fail fast, OR use emergentintegrations.",
+    "server.py:337-339: payment_method coercion silently converts invalid values to 'online' — good defense but no 400 error may hide client bugs. Consider Pydantic Literal['online','cash'].",
+    "server.py:528: rating clamp via max(1,min(5,int(...))) works; also silently converts float to int. OK for MVP.",
+    "server.py:391 GET /api/jobs excludes 'photos' from list (good for bandwidth); GET /api/jobs/{id} returns photos (correct).",
+    "server.py:875-882: Mongo indexes on users.email unique + user_sessions TTL on expires_at — good.",
+    "Frontend uses process.env.EXPO_PUBLIC_BACKEND_URL correctly; testIDs are broadly present on screens but missing on tab bar."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_imin_extras.py (new — 10 tests: 9 pass, 1 fail)",
+    "/app/test_reports/pytest/pytest_results.xml (regenerated)",
+    "/app/test_reports/pytest/pytest_results_extras.xml (new)"
+  ],
+  "success_rate": {"backend": "97.06% (33/34)", "frontend": "~95% (login/signup/home/notifications visually validated; core flows from iteration_1 unchanged)"},
+  "seed_data_creation": "pytest fixtures TEST_poster2_*, TEST_worker2_* accounts and multiple jobs (Move sofa, Fix tap, Weed garden, Walk dog, Assemble bed, Tutor math, Walk cat, Deliver pkg) created for coverage. Also UI signup uitest_1757e8@x.com. Prior iteration_1 data (Move a couch job, Alice) still present.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/ -v` to regress everything. The single failure is deterministic and blocks online payment flow entirely (500 on POST /api/jobs/{id}/pay/checkout). Cash payment path is fully functional. WebSocket chat is verified. If main agent switches to emergentintegrations, the checkout should return a checkout_url — reuse test_imin_extras.py::TestPayments::test_checkout_returns_url to verify. Frontend has extensive testIDs on screens (home-search-input, home-notif-btn, home-location-button, job-card-<id>, post-*, bid-hire-<id>, etc.) but tab bar buttons still lack testIDs.",
+  "rca_of_issue": "POST /api/jobs/{id}/pay/checkout 500 RCA: server.py line 27 reads STRIPE_API_KEY from env (currently 'sk_test_emergent'), then line 30 assigns to stripe.api_key. At line 722 it calls stripe.checkout.Session.create(...) which hits real Stripe API and receives 401 AuthenticationError because 'sk_test_emergent' is not a valid Stripe secret key. The generic exception propagates as FastAPI 500. Reproduction: signup poster+worker → create online job → worker bids → poster hires → POST /api/jobs/{id}/pay/checkout with poster Bearer → 500. Mitigation: use emergentintegrations Stripe wrapper OR real sk_test_... key."
+}
