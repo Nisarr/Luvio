@@ -11,6 +11,7 @@ import { apiFetch } from '@/src/api/client';
 import { pickImage } from '@/src/api/images';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
+import { LocationPickerModal, PickedLocation } from '@/src/components/LocationPickerModal';
 
 const CATEGORIES = [
   { key: 'furniture', label: 'Furniture', icon: 'bed-outline' },
@@ -38,6 +39,7 @@ export default function PostItem() {
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -190,10 +192,28 @@ export default function PostItem() {
               <TextField testID="item-area" label="Area" value={area} onChangeText={setArea} placeholder="Kreuzberg" />
             </View>
           </View>
+
+          <Pressable style={styles.pickerRow} onPress={() => setPickerOpen(true)} testID="item-open-picker">
+            <View style={styles.pickerIcon}>
+              <Ionicons name="map" size={18} color={colors.onBrandPrimary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pickerTitle}>
+                {coords ? 'Location pinned on map' : 'Pick location on map'}
+              </Text>
+              <Text style={styles.pickerSub}>
+                {coords
+                  ? `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)} — tap to change`
+                  : 'Tap the map, search an address, or use GPS'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
+
           <Pressable style={styles.gpsRow} onPress={requestLocation} testID="item-use-gps">
             <Ionicons name="navigate" size={16} color={colors.brandPrimary} />
             <Text style={styles.gpsText}>
-              {coords ? `Location pinned (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})` : 'Use my current location'}
+              {coords ? 'Refresh from GPS' : 'Use my current location'}
             </Text>
           </Pressable>
 
@@ -202,6 +222,17 @@ export default function PostItem() {
           <Button testID="item-submit" title={listingType === 'giveaway' ? 'Post as free' : 'Post for sale'} onPress={submit} loading={posting} />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <LocationPickerModal
+        visible={pickerOpen}
+        initial={{ lat: coords?.lat ?? null, lng: coords?.lng ?? null, city, area }}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={(loc: PickedLocation) => {
+          setCoords({ lat: loc.lat, lng: loc.lng });
+          if (loc.city) setCity(loc.city);
+          if (loc.area) setArea(loc.area);
+        }}
+      />
     </View>
   );
 }
@@ -247,6 +278,21 @@ const styles = StyleSheet.create({
   chipText: { fontSize: typography.size.sm, color: colors.onSurfaceSecondary, fontWeight: '600' },
   rowSplit: { flexDirection: 'row' },
   gpsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: spacing.sm, marginBottom: spacing.md },
+  pickerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.surfaceSecondary,
+    marginBottom: spacing.sm, marginTop: spacing.xs,
+  },
+  pickerIcon: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: colors.brandPrimary,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  pickerTitle: { fontSize: typography.size.base, fontWeight: '700', color: colors.onSurface },
+  pickerSub: { fontSize: typography.size.sm, color: colors.onSurfaceSecondary, marginTop: 2 },
   gpsText: { color: colors.brandPrimary, fontWeight: '600', fontSize: typography.size.sm },
   error: { color: colors.error, marginTop: spacing.xs, fontSize: typography.size.sm },
 });
