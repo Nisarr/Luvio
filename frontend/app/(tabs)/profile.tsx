@@ -241,6 +241,11 @@ export default function Profile() {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.muted} />
               </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/about' as any)} testID="profile-about">
+                <View style={styles.activityIcon}><Ionicons name="information-circle-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>{t('about.title')}</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
             </View>
 
             <View style={styles.card}>
