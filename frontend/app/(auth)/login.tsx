@@ -49,7 +49,7 @@ export default function Login() {
         />
         <SafeAreaView edges={['top']} style={styles.brandRow}>
           <View style={styles.brandBadge}>
-            <Ionicons name="hammer" size={16} color={colors.onBrandPrimary} />
+            <Image source={require('../../assets/brand/luvio-logo.png')} style={styles.brandBadgeImg} contentFit="contain" />
           </View>
           <Text style={styles.brandName}>Luvio</Text>
         </SafeAreaView>
@@ -122,10 +122,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg, flexDirection: 'row', alignItems: 'center',
   },
   brandBadge: {
-    width: 32, height: 32, borderRadius: radius.md,
-    backgroundColor: colors.brandPrimary, alignItems: 'center', justifyContent: 'center',
+    width: 40, height: 40, borderRadius: radius.md,
+    backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
     marginRight: spacing.sm,
+    shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
+  brandBadgeImg: { width: 32, height: 32 },
   brandName: { fontSize: typography.size.lg, fontWeight: '700', color: colors.onSurface },
   formWrap: { flex: 1, paddingHorizontal: spacing.xl, marginTop: -20 },
   h1: {

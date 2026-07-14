@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import * as Localization from 'expo-localization';
 import { useRouter } from 'expo-router';
 import { Button } from '@/src/components/Button';
@@ -114,6 +115,9 @@ export default function Signup() {
         <ScrollView contentContainerStyle={{ padding: spacing.xl }} keyboardShouldPersistTaps="handled">
           {step === 1 ? (
             <>
+              <View style={styles.logoWrap}>
+                <Image source={require('../../assets/brand/luvio-logo.png')} style={styles.logo} contentFit="contain" />
+              </View>
               <Text style={styles.h1}>Join Luvio</Text>
               <Text style={styles.sub}>We&apos;ll verify your phone with a one-time code.</Text>
 
@@ -221,6 +225,8 @@ const styles = StyleSheet.create({
   stepDotActive: { backgroundColor: colors.brandPrimary },
   stepDotText: { fontWeight: '700', color: colors.muted },
   h1: { fontSize: typography.size.xxl, fontWeight: '700', color: colors.onSurface, marginBottom: spacing.xs },
+  logoWrap: { alignItems: 'center', marginBottom: spacing.md },
+  logo: { width: 110, height: 90 },
   sub: { fontSize: typography.size.base, color: colors.onSurfaceTertiary, marginBottom: spacing.xl },
   section: { fontSize: typography.size.sm, fontWeight: '600', color: colors.onSurfaceSecondary, marginTop: spacing.md, marginBottom: spacing.sm },
   errorText: { color: colors.error, marginTop: spacing.xs, fontSize: typography.size.sm },

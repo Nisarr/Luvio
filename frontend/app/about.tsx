@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Platform } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { useI18n } from '@/src/i18n';
 
@@ -111,9 +112,7 @@ export default function About() {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <View style={styles.heroIcon}>
-            <Ionicons name="sparkles" size={22} color={colors.onBrandPrimary} />
-          </View>
+          <Image source={require('../assets/brand/luvio-logo.png')} style={styles.heroLogo} contentFit="contain" />
           <Text style={styles.heroTitle}>{t('about.heroTitle')}</Text>
           <Text style={styles.heroSub}>{t('about.heroSub')}</Text>
         </View>
@@ -184,12 +183,14 @@ const styles = StyleSheet.create({
   },
   content: { padding: spacing.lg, paddingBottom: spacing.xxl },
   hero: {
-    backgroundColor: colors.brandTertiary,
+    backgroundColor: '#FFFFFF',
     borderRadius: radius.lg,
     padding: spacing.lg,
     alignItems: 'center',
     marginBottom: spacing.lg,
+    borderWidth: 1, borderColor: colors.border,
   },
+  heroLogo: { width: 120, height: 96, marginBottom: spacing.xs },
   heroIcon: {
     width: 44, height: 44, borderRadius: 22,
     backgroundColor: colors.brandPrimary,
@@ -198,11 +199,11 @@ const styles = StyleSheet.create({
   },
   heroTitle: {
     fontSize: typography.size.xl, fontWeight: '800',
-    color: colors.onBrandTertiary, textAlign: 'center',
+    color: colors.onSurface, textAlign: 'center',
   },
   heroSub: {
-    fontSize: typography.size.base, color: colors.onBrandTertiary,
-    marginTop: spacing.xs, textAlign: 'center', lineHeight: 20, opacity: 0.85,
+    fontSize: typography.size.base, color: colors.onSurfaceSecondary,
+    marginTop: spacing.xs, textAlign: 'center', lineHeight: 20,
   },
   mainPartsLabel: {
     fontSize: typography.size.sm, fontWeight: '700',

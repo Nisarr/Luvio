@@ -41,6 +41,11 @@ if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER:
     except Exception:
         twilio_client = None
 
+# --- SendGrid Email OTP config ---
+SENDGRID_API_KEY = os.environ.get('SENDGRID_API_KEY', '').strip()
+SENDGRID_SENDER_EMAIL = os.environ.get('SENDGRID_SENDER_EMAIL', '').strip()
+sendgrid_enabled = bool(SENDGRID_API_KEY and SENDGRID_SENDER_EMAIL)
+
 STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', '')
 FRONTEND_URL = os.environ.get('FRONTEND_URL', '')
 stripe_checkout: Optional[StripeCheckout] = None
@@ -155,12 +160,14 @@ class GoogleSessionIn(BaseModel):
 
 
 class OtpSendIn(BaseModel):
-    phone: str
-    purpose: str = "verify"  # 'verify' | 'reset' | 'signup'
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    purpose: str = "verify"  # 'verify' | 'reset' | 'signup' | 'login'
 
 
 class OtpVerifyIn(BaseModel):
-    phone: str
+    phone: Optional[str] = None
+    email: Optional[str] = None
     code: str
     purpose: str = "verify"
 
@@ -262,20 +269,87 @@ def gen_otp() -> str:
     return f"{random.randint(0, 999999):06d}"
 
 
+def send_otp_email(to_email: str, code: str, purpose: str = "verify") -> tuple[bool, Optional[str]]:
+    """Send OTP code via SendGrid. Returns (success, error_message).
+    Falls back gracefully to DEV mode if SendGrid is not configured or fails.
+    """
+    if not sendgrid_enabled:
+        return False, "sendgrid_not_configured"
+    try:
+        from sendgrid import SendGridAPIClient
+        from sendgrid.helpers.mail import Mail
+        purpose_label = {
+            "signup": "confirm your Luvio account",
+            "reset": "reset your Luvio password",
+            "verify": "verify your Luvio account",
+            "login": "sign in to Luvio",
+        }.get(purpose, "verify your Luvio account")
+
+        subject = f"Your Luvio verification code: {code}"
+        html_content = f"""
+        <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#20261F;">
+          <div style="text-align:center;padding:16px 0 24px;">
+            <h1 style="margin:0;color:#4E7A3A;font-size:28px;">Luvio</h1>
+            <p style="margin:6px 0 0;color:#6B7367;font-size:14px;">Local jobs & community trade</p>
+          </div>
+          <div style="background:#F2F5EE;border-radius:12px;padding:24px;text-align:center;">
+            <p style="margin:0 0 8px;color:#20261F;font-size:15px;">Use this code to {purpose_label}:</p>
+            <div style="font-size:38px;font-weight:800;letter-spacing:10px;color:#20261F;margin:12px 0;">{code}</div>
+            <p style="margin:8px 0 0;color:#6B7367;font-size:13px;">This code expires in 10 minutes.</p>
+          </div>
+          <p style="color:#6B7367;font-size:12px;text-align:center;margin-top:24px;">
+            If you didn't request this code, you can safely ignore this email.
+          </p>
+        </div>
+        """
+        plain_content = f"Your Luvio verification code is: {code}\n\nThis code expires in 10 minutes. If you did not request this, ignore this email."
+
+        message = Mail(
+            from_email=SENDGRID_SENDER_EMAIL,
+            to_emails=to_email,
+            subject=subject,
+            html_content=html_content,
+            plain_text_content=plain_content,
+        )
+        sg = SendGridAPIClient(SENDGRID_API_KEY)
+        resp = sg.send(message)
+        ok = 200 <= int(getattr(resp, "status_code", 0)) < 300
+        return ok, None if ok else f"status_{resp.status_code}"
+    except Exception as e:
+        logger.warning("SendGrid email failed: %s", e)
+        return False, str(e)
+
+
+def normalize_email(v: Optional[str]) -> Optional[str]:
+    if not v:
+        return None
+    v = v.strip().lower()
+    return v if "@" in v and "." in v.split("@")[-1] else None
+
+
 ALLOWED_ACCOUNT_TYPES = ("customer", "worker", "seller", "both")
 
 
 # --------------------- Auth Routes ---------------------
 @api_router.post("/auth/otp/send")
 async def otp_send(body: OtpSendIn):
-    phone = normalize_phone(body.phone)
-    if not phone or len(phone) < 6:
-        raise HTTPException(status_code=400, detail="Invalid phone")
+    # Determine identifier: prefer email if given, else phone
+    email = normalize_email(body.email)
+    phone = normalize_phone(body.phone) if body.phone else None
+    if not email and (not phone or len(phone) < 6):
+        raise HTTPException(status_code=400, detail="Provide a valid phone or email")
+
+    identifier = email or phone  # unique key
+    channel = "email" if email else "sms"
     code = gen_otp()
     await db.otps.update_one(
-        {"phone": phone, "purpose": body.purpose},
+        {"identifier": identifier, "purpose": body.purpose},
         {"$set": {
-            "phone": phone,
+            "identifier": identifier,
+            "channel": channel,
+            # keep legacy 'phone' field populated when phone-based so old lookups still work
+            "phone": phone or identifier,
+            "email": email,
             "purpose": body.purpose,
             "code": code,
             "attempts": 0,
@@ -284,30 +358,45 @@ async def otp_send(body: OtpSendIn):
         }},
         upsert=True,
     )
-    # Try to send SMS via Twilio if configured
-    twilio_sent = False
-    twilio_error: Optional[str] = None
-    if twilio_client:
+
+    sent_via = "dev"
+    provider_error: Optional[str] = None
+
+    if email:
+        ok, err = send_otp_email(email, code, purpose=body.purpose)
+        if ok:
+            sent_via = "sendgrid"
+        elif err and err != "sendgrid_not_configured":
+            provider_error = err
+    elif twilio_client and phone:
         try:
             msg_body = f"Your Luvio verification code is {code}. It expires in 10 minutes."
             twilio_client.messages.create(to=phone, from_=TWILIO_FROM_NUMBER, body=msg_body)
-            twilio_sent = True
+            sent_via = "twilio"
         except Exception as e:
-            twilio_error = str(e)
-            logger.warning("Twilio SMS failed: %s", twilio_error)
-    resp: Dict[str, Any] = {"sent": True, "expires_in": 600, "via": "twilio" if twilio_sent else "dev"}
-    # Expose the code only when Twilio didn't send AND dev mode is on
-    if not twilio_sent and OTP_DEV_MODE:
+            provider_error = str(e)
+            logger.warning("Twilio SMS failed: %s", provider_error)
+
+    resp: Dict[str, Any] = {"sent": True, "expires_in": 600, "via": sent_via, "channel": channel}
+    if sent_via == "dev" and OTP_DEV_MODE:
         resp["dev_code"] = code
-    if twilio_error and OTP_DEV_MODE:
-        resp["twilio_error"] = twilio_error
+    if provider_error and OTP_DEV_MODE:
+        resp["provider_error"] = provider_error
     return resp
 
 
 @api_router.post("/auth/otp/verify")
 async def otp_verify(body: OtpVerifyIn):
-    phone = normalize_phone(body.phone)
-    rec = await db.otps.find_one({"phone": phone, "purpose": body.purpose}, {"_id": 0})
+    email = normalize_email(body.email)
+    phone = normalize_phone(body.phone) if body.phone else None
+    identifier = email or phone
+    if not identifier:
+        raise HTTPException(status_code=400, detail="Provide a valid phone or email")
+
+    # Support legacy records: try identifier first, fall back to phone-only key
+    rec = await db.otps.find_one({"identifier": identifier, "purpose": body.purpose}, {"_id": 0})
+    if not rec and phone:
+        rec = await db.otps.find_one({"phone": phone, "purpose": body.purpose}, {"_id": 0})
     if not rec:
         raise HTTPException(status_code=400, detail="No code sent")
     exp = rec.get("expires_at")
@@ -319,13 +408,13 @@ async def otp_verify(body: OtpVerifyIn):
         raise HTTPException(status_code=429, detail="Too many attempts")
     if str(body.code).strip() != str(rec.get("code")):
         await db.otps.update_one(
-            {"phone": phone, "purpose": body.purpose},
+            {"identifier": identifier, "purpose": body.purpose},
             {"$inc": {"attempts": 1}},
         )
         raise HTTPException(status_code=400, detail="Invalid code")
     # mark verified (keep record briefly so signup can use it)
     await db.otps.update_one(
-        {"phone": phone, "purpose": body.purpose},
+        {"identifier": identifier, "purpose": body.purpose},
         {"$set": {"verified_at": now_utc()}},
     )
     return {"verified": True}
@@ -1341,6 +1430,7 @@ async def startup():
     await db.listings.create_index([("city", 1), ("category", 1)])
     await db.reports.create_index([("created_at", -1)])
     await db.otps.create_index([("phone", 1), ("purpose", 1)])
+    await db.otps.create_index([("identifier", 1), ("purpose", 1)])
     await db.otps.create_index("expires_at", expireAfterSeconds=1800)
     # Partial unique index on phone (ignore empty)
     try:
