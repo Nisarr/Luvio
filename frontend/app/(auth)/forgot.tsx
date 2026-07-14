@@ -2,28 +2,35 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Localization from 'expo-localization';
 import { useRouter } from 'expo-router';
 import { Button } from '@/src/components/Button';
 import { TextField } from '@/src/components/TextField';
+import { PhoneField } from '@/src/components/PhoneField';
+import { defaultCountry, Country } from '@/src/data/countries';
 import { apiFetch } from '@/src/api/client';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 
 export default function ForgotPassword() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [phone, setPhone] = useState('');
+  const initialRegion = (() => { try { return Localization.getLocales?.()[0]?.regionCode || ''; } catch { return ''; } })();
+  const [country, setCountry] = useState<Country>(defaultCountry(initialRegion));
+  const [phoneLocal, setPhoneLocal] = useState('');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const fullPhone = `${country.dial}${phoneLocal.replace(/\D/g, '')}`;
+
   const sendCode = async () => {
-    if (phone.trim().length < 6) { setError('Enter a valid phone'); return; }
+    if (phoneLocal.replace(/\D/g, '').length < 4) { setError('Enter a valid phone'); return; }
     setError(null); setLoading(true);
     try {
       const res = await apiFetch<{ dev_code?: string }>('/auth/otp/send', {
-        method: 'POST', body: { phone: phone.trim(), purpose: 'reset' },
+        method: 'POST', body: { phone: fullPhone, purpose: 'reset' },
       });
       if (res.dev_code) setDevCode(res.dev_code);
       setStep(2);
@@ -37,7 +44,7 @@ export default function ForgotPassword() {
     try {
       await apiFetch('/auth/password/reset', {
         method: 'POST',
-        body: { phone: phone.trim(), code: code.trim(), new_password: newPassword },
+        body: { phone: fullPhone, code: code.trim(), new_password: newPassword },
       });
       setStep(3);
     } catch (e: any) { setError(e.message || 'Could not reset password'); }
@@ -59,13 +66,14 @@ export default function ForgotPassword() {
             <>
               <Text style={styles.h1}>Forgot your password?</Text>
               <Text style={styles.sub}>Enter the phone number linked to your account.</Text>
-              <TextField
+              <PhoneField
                 testID="forgot-phone"
                 label="Phone number"
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-                placeholder="+1 555…"
+                country={country}
+                onChangeCountry={setCountry}
+                number={phoneLocal}
+                onChangeNumber={setPhoneLocal}
+                placeholder="123 456 7890"
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <View style={{ height: spacing.md }} />
@@ -75,7 +83,7 @@ export default function ForgotPassword() {
           {step === 2 && (
             <>
               <Text style={styles.h1}>Enter the code</Text>
-              <Text style={styles.sub}>We sent a 6-digit code to {phone}</Text>
+              <Text style={styles.sub}>We sent a 6-digit code to {fullPhone}</Text>
               {devCode && (
                 <View style={styles.devHint}>
                   <Ionicons name="information-circle-outline" size={16} color={colors.onBrandTertiary} />

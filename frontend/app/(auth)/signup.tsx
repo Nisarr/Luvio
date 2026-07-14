@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Localization from 'expo-localization';
 import { useRouter } from 'expo-router';
 import { Button } from '@/src/components/Button';
 import { TextField } from '@/src/components/TextField';
+import { PhoneField } from '@/src/components/PhoneField';
+import { defaultCountry, Country } from '@/src/data/countries';
 import { useAuth } from '@/src/context/AuthContext';
 import { apiFetch } from '@/src/api/client';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
@@ -26,7 +29,11 @@ export default function Signup() {
   // step 1
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
+  const initialRegion = (() => {
+    try { return Localization.getLocales?.()[0]?.regionCode || ''; } catch { return ''; }
+  })();
+  const [country, setCountry] = useState<Country>(defaultCountry(initialRegion));
+  const [phoneLocal, setPhoneLocal] = useState(''); // digits only, without country code
   const [password, setPassword] = useState('');
   const [accountType, setAccountType] = useState<AccountType>('both');
   // step 2
@@ -37,7 +44,8 @@ export default function Signup() {
   const [error, setError] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
 
-  const validPhone = phone.trim().length >= 6;
+  const fullPhone = `${country.dial}${phoneLocal.replace(/\D/g, '')}`;
+  const validPhone = phoneLocal.replace(/\D/g, '').length >= 4;
 
   const sendOtp = async (silent = false) => {
     if (!validPhone) { setError('Enter a valid phone number'); return false; }
@@ -45,7 +53,7 @@ export default function Signup() {
     setError(null);
     try {
       const res = await apiFetch<{ sent: boolean; dev_code?: string }>('/auth/otp/send', {
-        method: 'POST', body: { phone: phone.trim(), purpose: 'signup' },
+        method: 'POST', body: { phone: fullPhone, purpose: 'signup' },
       });
       if (res.dev_code) setDevCode(res.dev_code);
       return true;
@@ -70,15 +78,13 @@ export default function Signup() {
     if (code.length < 4) { setError('Enter the 6-digit code'); return; }
     setError(null); setLoading(true);
     try {
-      // verify code
       await apiFetch('/auth/otp/verify', {
-        method: 'POST', body: { phone: phone.trim(), code: code.trim(), purpose: 'signup' },
+        method: 'POST', body: { phone: fullPhone, code: code.trim(), purpose: 'signup' },
       });
-      // create account
       await signup({
         name: name.trim(),
         email: email.trim().toLowerCase(),
-        phone: phone.trim(),
+        phone: fullPhone,
         password,
         account_type: accountType,
       });
@@ -117,10 +123,14 @@ export default function Signup() {
                 label="Email" value={email} onChangeText={setEmail}
                 keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com"
               />
-              <TextField
+              <PhoneField
                 testID="signup-phone-input"
-                label="Phone number" value={phone} onChangeText={setPhone}
-                keyboardType="phone-pad" placeholder="+1 555 123 4567"
+                label="Phone number"
+                country={country}
+                onChangeCountry={setCountry}
+                number={phoneLocal}
+                onChangeNumber={setPhoneLocal}
+                placeholder="123 456 7890"
               />
               <TextField
                 testID="signup-password-input"
@@ -159,7 +169,7 @@ export default function Signup() {
           ) : (
             <>
               <Text style={styles.h1}>Verify your phone</Text>
-              <Text style={styles.sub}>Enter the 6-digit code we sent to {phone}</Text>
+              <Text style={styles.sub}>Enter the 6-digit code we sent to {fullPhone}</Text>
 
               {devCode ? (
                 <View style={styles.devHint}>

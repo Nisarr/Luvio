@@ -9,10 +9,11 @@ Every account can act as Customer, Worker, Seller, or All-in-one (`account_type`
 
 ## Feature scope
 ### Authentication (secure)
-- Signup: name, email, phone, password + phone OTP verification (DEV mode returns code in response; swap to Twilio when creds provided)
+- Signup: name, email, **international phone number with country picker (210+ countries, searchable, flag + dial code)**, password + phone OTP verification
+- Twilio SMS wired with graceful DEV-mode fallback: real SMS when `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`/`TWILIO_FROM_NUMBER` are set, otherwise `dev_code` returned in the response
 - Login by email OR phone + password
 - Google Social Login (Emergent-managed) — email auto-verified
-- Forgot password via phone OTP
+- Forgot password via phone OTP (also uses country picker)
 - Verified phone/email badges; account-type editor
 
 ### Jobs marketplace
