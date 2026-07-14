@@ -13,6 +13,9 @@
       "bundleIdentifier": "com.emergent.nearbywork.e9nq6d",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Find local jobs and workers nearby"
+      },
+      "config": {
+        "googleMapsApiKey": ""
       }
     },
     "android": {
@@ -25,7 +28,12 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      }
     },
     "web": {
       "bundler": "metro",

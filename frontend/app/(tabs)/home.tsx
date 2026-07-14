@@ -22,6 +22,7 @@ export default function Home() {
   const [locLabel, setLocLabel] = useState<string>('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [unread, setUnread] = useState<number>(0);
+  const [radiusKm, setRadiusKm] = useState<number | null>(null);
 
   const cityFilter = user?.city || '';
 
@@ -31,6 +32,7 @@ export default function Home() {
     if (cityFilter) params.append('city', cityFilter);
     if (selectedCat && selectedCat !== 'All') params.append('category', selectedCat);
     if (coords) { params.append('lat', String(coords.lat)); params.append('lng', String(coords.lng)); }
+    if (coords && radiusKm) params.append('radius_km', String(radiusKm));
     if (q.trim()) params.append('q', q.trim());
     try {
       const data = await apiFetch<Job[]>(`/jobs?${params.toString()}`, { token });
@@ -38,7 +40,7 @@ export default function Home() {
     } catch {
       setJobs([]);
     }
-  }, [token, cityFilter, selectedCat, coords, q]);
+  }, [token, cityFilter, selectedCat, coords, radiusKm, q]);
 
   useEffect(() => {
     (async () => {
@@ -110,6 +112,13 @@ export default function Home() {
           </Pressable>
           <Pressable
             style={styles.gpsBtn}
+            onPress={() => router.push('/map' as any)}
+            testID="home-map-btn"
+          >
+            <Ionicons name="map-outline" size={18} color={colors.brandPrimary} />
+          </Pressable>
+          <Pressable
+            style={styles.gpsBtn}
             onPress={() => router.push('/notifications')}
             testID="home-notif-btn"
           >
@@ -165,6 +174,34 @@ export default function Home() {
             );
           })}
         </ScrollView>
+
+        {coords ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {([null, 1, 5, 10, 20] as const).map((r) => {
+              const sel = radiusKm === r;
+              const label = r === null ? 'Any distance' : `${r} km`;
+              return (
+                <Pressable
+                  key={String(r)}
+                  testID={`home-radius-${r === null ? 'any' : r}`}
+                  onPress={() => setRadiusKm(r)}
+                  style={[styles.distChip, sel && styles.distChipSel]}
+                >
+                  <Ionicons
+                    name="location-outline"
+                    size={12}
+                    color={sel ? colors.onBrandPrimary : colors.onSurfaceSecondary}
+                  />
+                  <Text style={[styles.distChipText, sel && { color: colors.onBrandPrimary }]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </SafeAreaView>
 
       {loading ? (
@@ -249,6 +286,16 @@ const styles = StyleSheet.create({
   },
   chipSelected: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   chipText: { fontSize: typography.size.sm, color: colors.onSurfaceSecondary, fontWeight: '600' },
+  distChip: {
+    flexShrink: 0,
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: spacing.md, height: 30,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  distChipSel: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
+  distChipText: { fontSize: 12, color: colors.onSurfaceSecondary, fontWeight: '700' },
   loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingVertical: spacing.xxxl },
   emptyTitle: {

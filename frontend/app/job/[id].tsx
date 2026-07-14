@@ -8,6 +8,8 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
+import { LuvioMap } from '@/src/components/LuvioMap';
+import { openDirections } from '@/src/utils/maps';
 import { colors, radius, spacing, typography, categoryIcons } from '@/src/theme/tokens';
 import { useI18n } from '@/src/i18n';
 
@@ -185,6 +187,27 @@ export default function JobDetail() {
             <Ionicons name="location" size={16} color={colors.brandPrimary} />
             <Text style={styles.metaText}>{job.area}{job.area && job.city ? ', ' : ''}{job.city}</Text>
           </View>
+
+          {job.lat != null && job.lng != null ? (
+            <View style={styles.mapCard}>
+              <LuvioMap
+                center={{ lat: job.lat, lng: job.lng }}
+                pins={[{ id: job.job_id, lat: job.lat, lng: job.lng, title: job.title, type: 'job' }]}
+                zoom={14}
+                interactive={false}
+                showUserLocation={false}
+                style={styles.mapMini}
+              />
+              <Pressable
+                style={styles.directionsBtn}
+                onPress={() => openDirections(job.lat, job.lng, job.title)}
+                testID="job-directions"
+              >
+                <Ionicons name="navigate" size={16} color={colors.onBrandPrimary} />
+                <Text style={styles.directionsText}>Get directions</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {job.payment_status === 'paid' || job.payment_status === 'cash_paid' ? (
             <View style={styles.paidBadge}>
@@ -432,6 +455,22 @@ const styles = StyleSheet.create({
   pillText: { fontSize: typography.size.sm, color: colors.onSurfaceSecondary, fontWeight: '600' },
   metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: spacing.md },
   metaText: { color: colors.onSurfaceSecondary, fontSize: typography.size.base, fontWeight: '600' },
+  mapCard: {
+    borderRadius: radius.md, overflow: 'hidden',
+    marginBottom: spacing.md, position: 'relative',
+    borderWidth: 1, borderColor: colors.border,
+  },
+  mapMini: { height: 160, minHeight: 160 },
+  directionsBtn: {
+    position: 'absolute', right: 10, bottom: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: colors.brandPrimary,
+    paddingHorizontal: 12, paddingVertical: 8,
+    borderRadius: radius.pill,
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  directionsText: { color: colors.onBrandPrimary, fontWeight: '700', fontSize: typography.size.sm },
   sectionLabel: { fontSize: typography.size.sm, fontWeight: '600', color: colors.muted, marginTop: spacing.sm, marginBottom: 6 },
   description: { color: colors.onSurfaceSecondary, fontSize: typography.size.base, lineHeight: 22 },
   jobPhoto: { width: 140, height: 100, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary, marginBottom: spacing.sm },

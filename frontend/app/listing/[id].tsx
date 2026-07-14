@@ -7,6 +7,8 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
+import { LuvioMap } from '@/src/components/LuvioMap';
+import { openDirections } from '@/src/utils/maps';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { useI18n } from '@/src/i18n';
 
@@ -136,6 +138,27 @@ export default function ListingDetail() {
             <Ionicons name="location" size={14} color={colors.brandPrimary} />
             <Text style={styles.meta}>{listing.area}{listing.area && listing.city ? ', ' : ''}{listing.city}</Text>
           </View>
+
+          {listing.lat != null && listing.lng != null ? (
+            <View style={styles.mapCard}>
+              <LuvioMap
+                center={{ lat: listing.lat, lng: listing.lng }}
+                pins={[{ id: listing.listing_id, lat: listing.lat, lng: listing.lng, title: listing.title, type: isFree ? 'giveaway' : 'sell' }]}
+                zoom={14}
+                interactive={false}
+                showUserLocation={false}
+                style={styles.mapMini}
+              />
+              <Pressable
+                style={styles.directionsBtn}
+                onPress={() => openDirections(listing.lat, listing.lng, listing.title)}
+                testID="listing-directions"
+              >
+                <Ionicons name="navigate" size={16} color={colors.onBrandPrimary} />
+                <Text style={styles.directionsText}>Get directions</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {listing.status !== 'active' && (
             <View style={styles.statusBanner}>
@@ -268,6 +291,22 @@ const styles = StyleSheet.create({
   title: { fontSize: typography.size.xl, fontWeight: '700', color: colors.onSurface, marginTop: spacing.xs },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.sm },
   meta: { color: colors.onSurfaceSecondary, fontSize: typography.size.base, fontWeight: '600' },
+  mapCard: {
+    borderRadius: radius.md, overflow: 'hidden',
+    marginTop: spacing.md, position: 'relative',
+    borderWidth: 1, borderColor: colors.border,
+  },
+  mapMini: { height: 160, minHeight: 160 },
+  directionsBtn: {
+    position: 'absolute', right: 10, bottom: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: colors.brandPrimary,
+    paddingHorizontal: 12, paddingVertical: 8,
+    borderRadius: radius.pill,
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  directionsText: { color: colors.onBrandPrimary, fontWeight: '700', fontSize: typography.size.sm },
   statusBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md,
     backgroundColor: '#E3F1E5', paddingHorizontal: spacing.md, paddingVertical: 6,

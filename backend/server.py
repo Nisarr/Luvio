@@ -702,6 +702,7 @@ async def list_jobs(
     category: Optional[str] = None,
     lat: Optional[float] = None,
     lng: Optional[float] = None,
+    radius_km: Optional[float] = None,
     q: Optional[str] = None,
     authorization: Optional[str] = Header(None),
 ):
@@ -724,6 +725,9 @@ async def list_jobs(
                 j["distance_km"] = round(haversine_km(lat, lng, j["lat"], j["lng"]), 2)
             else:
                 j["distance_km"] = None
+        # radius filter (drop items outside radius; keep unknown-distance items)
+        if radius_km is not None:
+            jobs = [j for j in jobs if j.get("distance_km") is None or j["distance_km"] <= radius_km]
         jobs.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
     # batch bid counts (avoid N+1)
     job_ids = [j["job_id"] for j in jobs]
@@ -1236,6 +1240,7 @@ async def list_listings(
     listing_type: Optional[str] = None,  # 'sell' | 'giveaway' | 'all'
     lat: Optional[float] = None,
     lng: Optional[float] = None,
+    radius_km: Optional[float] = None,
     q: Optional[str] = None,
     authorization: Optional[str] = Header(None),
 ):
@@ -1259,6 +1264,8 @@ async def list_listings(
                 it["distance_km"] = round(haversine_km(lat, lng, it["lat"], it["lng"]), 2)
             else:
                 it["distance_km"] = None
+        if radius_km is not None:
+            items = [it for it in items if it.get("distance_km") is None or it["distance_km"] <= radius_km]
         items.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
     return items
 
