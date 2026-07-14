@@ -9,6 +9,7 @@ import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
 import { colors, radius, spacing, typography, categoryIcons } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 type Bid = {
   bid_id: string; worker_id: string; worker_name: string; worker_avatar?: string;
@@ -20,6 +21,7 @@ type Job = any & { bids: Bid[]; poster_id: string; hired_worker_id?: string | nu
 export default function JobDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { token, user } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(true);
@@ -148,7 +150,7 @@ export default function JobDetail() {
     <View style={styles.root} testID="job-detail-screen">
       <SafeAreaView edges={['top']} style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={12} testID="job-back"><Ionicons name="chevron-back" size={26} color={colors.onSurface} /></Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>Job details</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>{t('job.details')}</Text>
         <View style={{ width: 26 }} />
       </SafeAreaView>
 
@@ -193,12 +195,12 @@ export default function JobDetail() {
             </View>
           ) : null}
 
-          <Text style={styles.sectionLabel}>Description</Text>
+          <Text style={styles.sectionLabel}>{t('post.description')}</Text>
           <Text style={styles.description}>{job.description}</Text>
 
           {job.photos && job.photos.length > 0 && (
             <>
-              <Text style={styles.sectionLabel}>Photos</Text>
+              <Text style={styles.sectionLabel}>{t('post.photos')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
                 {job.photos.map((p: string, i: number) => (
                   <Image key={i} source={p} style={styles.jobPhoto} contentFit="cover" />
@@ -216,13 +218,13 @@ export default function JobDetail() {
         </View>
 
         <Text style={styles.sectionTitle}>
-          Offers ({job.bids?.length || 0})
+          {t('job.offers', { n: job.bids?.length || 0 })}
         </Text>
 
         {(!job.bids || job.bids.length === 0) ? (
           <View style={styles.emptyBids}>
             <Ionicons name="pricetags-outline" size={30} color={colors.muted} />
-            <Text style={styles.emptyTitle}>No offers yet</Text>
+            <Text style={styles.emptyTitle}>{t('job.noOffers')}</Text>
           </View>
         ) : (
           job.bids.map((b: Bid) => {
@@ -244,7 +246,7 @@ export default function JobDetail() {
                       {isAccepted && (
                         <View style={styles.acceptedPill}>
                           <Ionicons name="checkmark-circle" size={11} color={colors.onBrandPrimary} />
-                          <Text style={styles.acceptedText}>HIRED</Text>
+                          <Text style={styles.acceptedText}>{t('job.hired')}</Text>
                         </View>
                       )}
                     </View>
@@ -260,7 +262,7 @@ export default function JobDetail() {
                       onPress={() => openChat(b.worker_id)}
                     >
                       <Ionicons name="chatbubble-outline" size={14} color={colors.onSurface} />
-                      <Text style={styles.actionText}>Chat</Text>
+                      <Text style={styles.actionText}>{t('job.chat')}</Text>
                     </Pressable>
                   )}
                   {isPoster && job.status === 'open' && (
@@ -270,7 +272,7 @@ export default function JobDetail() {
                       onPress={() => hire(b.worker_id)}
                     >
                       <Ionicons name="checkmark-circle" size={14} color={colors.onBrandPrimary} />
-                      <Text style={[styles.actionText, { color: colors.onBrandPrimary }]}>Hire</Text>
+                      <Text style={[styles.actionText, { color: colors.onBrandPrimary }]}>{t('job.hire')}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -292,7 +294,7 @@ export default function JobDetail() {
                   <Button testID="job-pay-online" title={`Pay ${currencySymbol}${Math.round(job.budget)} online`} onPress={startPayment} variant="secondary" />
                 )
               )}
-              <Button testID="job-complete-btn" title="Mark job completed" onPress={complete} />
+              <Button testID="job-complete-btn" title={t('job.markComplete')} onPress={complete} />
             </View>
           ) : job.status === 'completed' ? (
             <View style={{ gap: spacing.sm }}>
@@ -303,23 +305,23 @@ export default function JobDetail() {
                   <Button testID="job-pay-online" title={`Pay ${currencySymbol}${Math.round(job.budget)} online`} onPress={startPayment} variant="secondary" />
                 )
               )}
-              <Button testID="job-review-btn" title="Leave a review" onPress={() => setReviewModal(true)} />
+              <Button testID="job-review-btn" title={t('job.leaveReview')} onPress={() => setReviewModal(true)} />
             </View>
           ) : (
-            <Text style={styles.footerHint}>Waiting for offers — you&apos;ll be notified.</Text>
+            <Text style={styles.footerHint}>{t('job.waitingForOffers')}</Text>
           )
         ) : job.status !== 'open' ? (
           job.status === 'assigned' && job.hired_worker_id === user?.user_id ? (
-            <Button testID="job-hired-chat" title="Chat with customer" onPress={() => openChat(job.poster_id)} />
+            <Button testID="job-hired-chat" title={t('job.hiredChatCustomer')} onPress={() => openChat(job.poster_id)} />
           ) : job.status === 'completed' && job.hired_worker_id === user?.user_id ? (
-            <Button testID="job-review-worker" title="Review customer" onPress={() => setReviewModal(true)} />
+            <Button testID="job-review-worker" title={t('job.reviewCustomer')} onPress={() => setReviewModal(true)} />
           ) : (
-            <Text style={styles.footerHint}>This job is {job.status}.</Text>
+            <Text style={styles.footerHint}>{t('job.jobIs', { status: job.status })}</Text>
           )
         ) : (
           <Button
             testID="job-bid-btn"
-            title={myBid ? `Update your offer (${currencySymbol}${Math.round(myBid.amount)})` : 'Send offer'}
+            title={myBid ? `${t('job.updateOffer')} (${currencySymbol}${Math.round(myBid.amount)})` : t('job.sendOffer')}
             onPress={() => { if (myBid) { setBidAmount(String(myBid.amount)); setBidMessage(myBid.message || ''); } setBidModal(true); }}
           />
         )}

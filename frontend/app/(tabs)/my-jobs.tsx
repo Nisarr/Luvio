@@ -7,11 +7,13 @@ import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { JobCard, Job } from '@/src/components/JobCard';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 type MineResp = { posted: Job[]; bidded: Job[]; my_bids: any[] };
 
 export default function MyJobs() {
   const { token } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [tab, setTab] = useState<'posted' | 'bidded' | 'history'>('posted');
   const [data, setData] = useState<MineResp>({ posted: [], bidded: [], my_bids: [] });
@@ -40,28 +42,28 @@ export default function MyJobs() {
   return (
     <View style={styles.root} testID="my-jobs-screen">
       <SafeAreaView edges={['top']} style={styles.header}>
-        <Text style={styles.h1}>My Jobs</Text>
+        <Text style={styles.h1}>{t('myJobs.title')}</Text>
         <View style={styles.segment}>
           <Pressable
             testID="my-jobs-tab-posted"
             style={[styles.segItem, tab === 'posted' && styles.segActive]}
             onPress={() => setTab('posted')}
           >
-            <Text style={[styles.segText, tab === 'posted' && styles.segTextActive]}>Posted</Text>
+            <Text style={[styles.segText, tab === 'posted' && styles.segTextActive]}>{t('myJobs.posted')}</Text>
           </Pressable>
           <Pressable
             testID="my-jobs-tab-bidded"
             style={[styles.segItem, tab === 'bidded' && styles.segActive]}
             onPress={() => setTab('bidded')}
           >
-            <Text style={[styles.segText, tab === 'bidded' && styles.segTextActive]}>Bidded</Text>
+            <Text style={[styles.segText, tab === 'bidded' && styles.segTextActive]}>{t('myJobs.bidded')}</Text>
           </Pressable>
           <Pressable
             testID="my-jobs-tab-history"
             style={[styles.segItem, tab === 'history' && styles.segActive]}
             onPress={() => setTab('history')}
           >
-            <Text style={[styles.segText, tab === 'history' && styles.segTextActive]}>History</Text>
+            <Text style={[styles.segText, tab === 'history' && styles.segTextActive]}>{t('myJobs.history')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -91,12 +93,10 @@ export default function MyJobs() {
             <View style={styles.empty} testID="my-jobs-empty">
               <Ionicons name={tab === 'posted' ? 'briefcase-outline' : tab === 'bidded' ? 'pricetags-outline' : 'archive-outline'} size={44} color={colors.muted} />
               <Text style={styles.emptyTitle}>
-                {tab === 'posted' ? 'No active posted jobs' : tab === 'bidded' ? 'No active offers' : 'No completed jobs yet'}
+                {tab === 'posted' ? t('myJobs.emptyPosted') : tab === 'bidded' ? t('myJobs.emptyBidded') : t('myJobs.emptyHistory')}
               </Text>
               <Text style={styles.emptySub}>
-                {tab === 'posted' ? 'Post your first job in seconds.'
-                  : tab === 'bidded' ? 'Browse jobs and send your first offer.'
-                  : 'Completed jobs will appear here.'}
+                {tab === 'posted' ? t('myJobs.emptyPostedSub') : tab === 'bidded' ? t('myJobs.emptyBiddedSub') : t('myJobs.emptyHistorySub')}
               </Text>
             </View>
           }

@@ -8,6 +8,7 @@ import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 type Listing = any & { seller?: { user_id: string; name: string; avatar_url?: string; rating_avg?: number; rating_count?: number; city?: string } };
 
@@ -88,7 +89,7 @@ export default function ListingDetail() {
         <Pressable onPress={() => router.back()} hitSlop={12} testID="listing-back">
           <Ionicons name="chevron-back" size={26} color={colors.onSurface} />
         </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>Item</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>{t('listing.item')}</Text>
         <Pressable onPress={() => setReportModal(true)} hitSlop={12} testID="listing-report-btn">
           <Ionicons name="flag-outline" size={22} color={colors.onSurface} />
         </Pressable>
@@ -143,7 +144,7 @@ export default function ListingDetail() {
             </View>
           )}
 
-          <Text style={styles.section}>Description</Text>
+          <Text style={styles.section}>{t('post.description')}</Text>
           <Text style={styles.description}>{listing.description}</Text>
 
           {listing.seller && !isSeller && (
@@ -181,17 +182,17 @@ export default function ListingDetail() {
           <View style={{ flexDirection: 'row', gap: spacing.sm }}>
             {listing.status === 'active' && (
               <View style={{ flex: 1 }}>
-                <Button testID="listing-mark-sold" title="Mark sold" onPress={markSold} variant="secondary" />
+                <Button testID="listing-mark-sold" title={t('listing.markSold')} onPress={markSold} variant="secondary" />
               </View>
             )}
             <View style={{ flex: 1 }}>
-              <Button testID="listing-delete" title="Delete" onPress={removeListing} variant="outline" />
+              <Button testID="listing-delete" title={t('common.delete')} onPress={removeListing} variant="outline" />
             </View>
           </View>
         ) : listing.status === 'active' ? (
-          <Button testID="listing-contact-seller" title="Chat with seller" onPress={openChat} />
+          <Button testID="listing-contact-seller" title={t('listing.contactSeller')} onPress={openChat} />
         ) : (
-          <Text style={styles.footerHint}>This item is no longer available.</Text>
+          <Text style={styles.footerHint}>{t('listing.unavailable')}</Text>
         )}
       </SafeAreaView>
 

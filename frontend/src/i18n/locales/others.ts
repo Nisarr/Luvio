@@ -33,9 +33,13 @@ export const es: DeepPartial<Dict> = {
     tip: 'Publicar es gratis. Puedes chatear y elegir con quién trabajar.',
     jobTitle: 'Publicar trabajo', itemTitle: 'Publicar artículo',
     submitJob: 'Publicar trabajo', postForSale: 'Publicar en venta', postAsFree: 'Publicar gratis',
+    description: 'Descripción', photos: 'Fotos',
   },
+  job: { details: 'Detalles del trabajo', offers: 'Ofertas ({n})', noOffers: 'Sin ofertas aún', sendOffer: 'Enviar oferta', updateOffer: 'Actualizar oferta', chat: 'Chat', hire: 'Contratar', hired: 'CONTRATADO', markComplete: 'Marcar como completado', leaveReview: 'Dejar una reseña', reviewCustomer: 'Reseñar cliente', hiredChatCustomer: 'Chat con cliente', waitingForOffers: 'Esperando ofertas...', jobIs: 'Este trabajo está {status}.' },
+  listing: { item: 'Artículo', markSold: 'Marcar vendido', contactSeller: 'Chat con vendedor', unavailable: 'Este artículo ya no está disponible.' },
+  myJobs: { title: 'Mis trabajos', posted: 'Publicados', bidded: 'Ofertas', history: 'Historial', emptyPosted: 'Sin trabajos activos', emptyBidded: 'Sin ofertas activas', emptyHistory: 'Sin trabajos completados', emptyPostedSub: 'Publica tu primer trabajo.', emptyBiddedSub: 'Explora y envía tu primera oferta.', emptyHistorySub: 'Aquí aparecerán los completados.' },
   profile: { activity: 'Actividad', myJobs: 'Mis trabajos', myListings: 'Mis anuncios', notifications: 'Notificaciones', logout: 'Cerrar sesión', language: 'Idioma', settings: 'Ajustes', reviews: 'Reseñas', skills: 'Habilidades' },
-  chats: { title: 'Chats', empty: 'Aún no hay conversaciones', typeMessage: 'Escribe un mensaje' },
+  chats: { title: 'Chats', empty: 'Aún no hay conversaciones', typeMessage: 'Escribe un mensaje', sayHi: 'Saluda para iniciar la conversación', viewJob: 'Ver trabajo' },
   language: { title: 'Idioma', chooseSub: 'Elige tu idioma preferido' },
 };
 
@@ -60,9 +64,12 @@ export const fr: DeepPartial<Dict> = {
   tabs: { jobs: 'Emplois', market: 'Marché', post: 'Publier', chats: 'Chats', profile: 'Profil' },
   home: { setYourCity: 'Choisir votre ville', searchPlaceholder: 'Rechercher…', noJobs: 'Aucun emploi à proximité', postAJob: 'Publier un job' },
   market: { title: 'Marché communautaire', subtitle: 'Acheter, vendre ou donner près de chez vous', forSale: 'À vendre', freeStuff: 'Gratuit', empty: 'Rien publié encore', postAnItem: 'Publier un article' },
-  post: { chooserTitle: 'Que voulez-vous publier\u00A0?', postJob: 'Publier un job', postItem: 'Vendre ou donner un article', tip: 'Publier est gratuit.', submitJob: 'Publier', postForSale: 'Publier à vendre', postAsFree: 'Publier gratuit' },
+  post: { chooserTitle: 'Que voulez-vous publier\u00A0?', postJob: 'Publier un job', postItem: 'Vendre ou donner un article', tip: 'Publier est gratuit.', submitJob: 'Publier', postForSale: 'Publier à vendre', postAsFree: 'Publier gratuit', description: 'Description', photos: 'Photos' },
+  job: { details: 'Détails du job', offers: 'Offres ({n})', noOffers: 'Aucune offre pour l\u2019instant', sendOffer: 'Envoyer une offre', updateOffer: 'Mettre à jour l\u2019offre', chat: 'Chat', hire: 'Embaucher', hired: 'EMBAUCHÉ', markComplete: 'Marquer terminé', leaveReview: 'Laisser un avis', reviewCustomer: 'Évaluer le client', hiredChatCustomer: 'Chat avec le client', waitingForOffers: 'En attente d\u2019offres...', jobIs: 'Ce job est {status}.' },
+  listing: { item: 'Article', markSold: 'Marquer vendu', contactSeller: 'Contacter le vendeur', unavailable: 'Cet article n\u2019est plus disponible.' },
+  myJobs: { title: 'Mes jobs', posted: 'Publiés', bidded: 'Offres', history: 'Historique', emptyPosted: 'Aucun job actif', emptyBidded: 'Aucune offre active', emptyHistory: 'Aucun job terminé', emptyPostedSub: 'Publiez votre premier job.', emptyBiddedSub: 'Parcourez et envoyez votre première offre.', emptyHistorySub: 'Les jobs terminés apparaîtront ici.' },
   profile: { activity: 'Activité', myJobs: 'Mes jobs', myListings: 'Mes annonces', notifications: 'Notifications', logout: 'Se déconnecter', language: 'Langue', settings: 'Paramètres', reviews: 'Avis', skills: 'Compétences' },
-  chats: { title: 'Chats', empty: 'Aucune conversation', typeMessage: 'Écrire un message' },
+  chats: { title: 'Chats', empty: 'Aucune conversation', typeMessage: 'Écrire un message', sayHi: 'Dites bonjour pour démarrer', viewJob: 'Voir le job' },
   language: { title: 'Langue', chooseSub: 'Choisissez votre langue' },
 };
 
@@ -85,9 +92,12 @@ export const de: DeepPartial<Dict> = {
   tabs: { jobs: 'Jobs', market: 'Markt', post: 'Posten', chats: 'Chats', profile: 'Profil' },
   home: { setYourCity: 'Stadt wählen', searchPlaceholder: 'Jobs suchen…', noJobs: 'Noch keine Jobs in der Nähe', postAJob: 'Job posten' },
   market: { title: 'Community-Markt', subtitle: 'Kaufen, verkaufen oder verschenken', forSale: 'Zu verkaufen', freeStuff: 'Kostenlos', empty: 'Noch nichts eingestellt', postAnItem: 'Artikel einstellen' },
-  post: { chooserTitle: 'Was möchtest du posten?', postJob: 'Job posten', postItem: 'Artikel verkaufen/verschenken', tip: 'Posten ist kostenlos.', submitJob: 'Job posten', postForSale: 'Zum Verkauf posten', postAsFree: 'Gratis posten' },
+  post: { chooserTitle: 'Was möchtest du posten?', postJob: 'Job posten', postItem: 'Artikel verkaufen/verschenken', tip: 'Posten ist kostenlos.', submitJob: 'Job posten', postForSale: 'Zum Verkauf posten', postAsFree: 'Gratis posten', description: 'Beschreibung', photos: 'Fotos' },
+  job: { details: 'Job-Details', offers: 'Angebote ({n})', noOffers: 'Noch keine Angebote', sendOffer: 'Angebot senden', updateOffer: 'Angebot aktualisieren', chat: 'Chat', hire: 'Anstellen', hired: 'ANGESTELLT', markComplete: 'Als erledigt markieren', leaveReview: 'Bewertung abgeben', reviewCustomer: 'Kunden bewerten', hiredChatCustomer: 'Chat mit Kunde', waitingForOffers: 'Warte auf Angebote...', jobIs: 'Dieser Job ist {status}.' },
+  listing: { item: 'Artikel', markSold: 'Als verkauft', contactSeller: 'Verkäufer kontaktieren', unavailable: 'Dieser Artikel ist nicht mehr verfügbar.' },
+  myJobs: { title: 'Meine Jobs', posted: 'Gepostet', bidded: 'Geboten', history: 'Verlauf', emptyPosted: 'Keine aktiven Jobs', emptyBidded: 'Keine aktiven Angebote', emptyHistory: 'Noch keine abgeschlossenen Jobs', emptyPostedSub: 'Poste deinen ersten Job.', emptyBiddedSub: 'Stöbere und sende dein erstes Angebot.', emptyHistorySub: 'Abgeschlossene Jobs erscheinen hier.' },
   profile: { activity: 'Aktivität', myJobs: 'Meine Jobs', myListings: 'Meine Anzeigen', notifications: 'Benachrichtigungen', logout: 'Abmelden', language: 'Sprache', settings: 'Einstellungen', reviews: 'Bewertungen', skills: 'Fähigkeiten' },
-  chats: { title: 'Chats', empty: 'Noch keine Unterhaltungen', typeMessage: 'Nachricht schreiben' },
+  chats: { title: 'Chats', empty: 'Noch keine Unterhaltungen', typeMessage: 'Nachricht schreiben', sayHi: 'Sag Hallo, um zu starten', viewJob: 'Job ansehen' },
   language: { title: 'Sprache', chooseSub: 'Wähle deine Sprache' },
 };
 
@@ -194,3 +204,71 @@ export const ja: DeepPartial<Dict> = {
   chats: { title: 'チャット', empty: 'まだ会話はありません', typeMessage: 'メッセージを入力' },
   language: { title: '言語', chooseSub: '言語を選択' },
 };
+
+// ---- Deep-screen translations added for remaining languages ----
+// Each object is merged over the existing language dictionaries below.
+
+Object.assign(pt, {
+  job: { details: 'Detalhes do trabalho', offers: 'Ofertas ({n})', noOffers: 'Sem ofertas ainda', sendOffer: 'Enviar oferta', updateOffer: 'Atualizar oferta', chat: 'Chat', hire: 'Contratar', hired: 'CONTRATADO', markComplete: 'Marcar concluído', leaveReview: 'Deixar avaliação', reviewCustomer: 'Avaliar cliente', hiredChatCustomer: 'Chat com cliente', waitingForOffers: 'Aguardando ofertas...', jobIs: 'Este trabalho está {status}.' },
+  listing: { item: 'Item', markSold: 'Marcar vendido', contactSeller: 'Contatar vendedor', unavailable: 'Este item não está mais disponível.' },
+  myJobs: { title: 'Meus trabalhos', posted: 'Publicados', bidded: 'Ofertas', history: 'Histórico', emptyPosted: 'Sem trabalhos ativos', emptyBidded: 'Sem ofertas ativas', emptyHistory: 'Sem concluídos', emptyPostedSub: 'Publique seu primeiro trabalho.', emptyBiddedSub: 'Explore e envie sua primeira oferta.', emptyHistorySub: 'Trabalhos concluídos aparecerão aqui.' },
+  chats: { ...(pt.chats || {}), sayHi: 'Diga oi para começar', viewJob: 'Ver trabalho' },
+  post: { ...(pt.post || {}), description: 'Descrição', photos: 'Fotos' },
+});
+
+Object.assign(it, {
+  job: { details: 'Dettagli lavoro', offers: 'Offerte ({n})', noOffers: 'Nessuna offerta', sendOffer: 'Invia offerta', updateOffer: 'Aggiorna offerta', chat: 'Chat', hire: 'Assumi', hired: 'ASSUNTO', markComplete: 'Segna come completato', leaveReview: 'Lascia una recensione', reviewCustomer: 'Recensisci il cliente', hiredChatCustomer: 'Chat con il cliente', waitingForOffers: 'In attesa di offerte...', jobIs: 'Questo lavoro è {status}.' },
+  listing: { item: 'Articolo', markSold: 'Segna venduto', contactSeller: 'Contatta il venditore', unavailable: 'Questo articolo non è più disponibile.' },
+  myJobs: { title: 'I miei lavori', posted: 'Pubblicati', bidded: 'Offerte', history: 'Cronologia', emptyPosted: 'Nessun lavoro attivo', emptyBidded: 'Nessuna offerta attiva', emptyHistory: 'Nessun lavoro completato', emptyPostedSub: 'Pubblica il primo lavoro.', emptyBiddedSub: 'Sfoglia e invia la prima offerta.', emptyHistorySub: 'I lavori completati appariranno qui.' },
+  chats: { ...(it.chats || {}), sayHi: 'Saluta per iniziare', viewJob: 'Visualizza lavoro' },
+  post: { ...(it.post || {}), description: 'Descrizione', photos: 'Foto' },
+});
+
+Object.assign(ru, {
+  job: { details: 'Детали задачи', offers: 'Предложения ({n})', noOffers: 'Пока нет предложений', sendOffer: 'Отправить предложение', updateOffer: 'Обновить предложение', chat: 'Чат', hire: 'Нанять', hired: 'НАНЯТ', markComplete: 'Отметить как выполнено', leaveReview: 'Оставить отзыв', reviewCustomer: 'Оценить клиента', hiredChatCustomer: 'Чат с клиентом', waitingForOffers: 'Ждём предложений...', jobIs: 'Эта задача {status}.' },
+  listing: { item: 'Товар', markSold: 'Отметить продано', contactSeller: 'Связаться с продавцом', unavailable: 'Товар недоступен.' },
+  myJobs: { title: 'Мои задачи', posted: 'Опубликовано', bidded: 'Мои ставки', history: 'История', emptyPosted: 'Нет активных задач', emptyBidded: 'Нет активных ставок', emptyHistory: 'Нет завершённых', emptyPostedSub: 'Опубликуйте первую задачу.', emptyBiddedSub: 'Пролистайте и отправьте первую ставку.', emptyHistorySub: 'Завершённые появятся здесь.' },
+  chats: { ...(ru.chats || {}), sayHi: 'Поздоровайтесь, чтобы начать', viewJob: 'Открыть задачу' },
+  post: { ...(ru.post || {}), description: 'Описание', photos: 'Фото' },
+});
+
+Object.assign(tr, {
+  job: { details: 'İş detayları', offers: 'Teklifler ({n})', noOffers: 'Henüz teklif yok', sendOffer: 'Teklif gönder', updateOffer: 'Teklifi güncelle', chat: 'Sohbet', hire: 'İşe al', hired: 'İŞE ALINDI', markComplete: 'Tamamlandı olarak işaretle', leaveReview: 'Değerlendirme bırak', reviewCustomer: 'Müşteriyi değerlendir', hiredChatCustomer: 'Müşteri ile sohbet', waitingForOffers: 'Teklifler bekleniyor...', jobIs: 'Bu iş {status}.' },
+  listing: { item: 'Ürün', markSold: 'Satıldı olarak işaretle', contactSeller: 'Satıcıyla sohbet', unavailable: 'Bu ürün artık mevcut değil.' },
+  myJobs: { title: 'İşlerim', posted: 'Yayınlananlar', bidded: 'Teklifler', history: 'Geçmiş', emptyPosted: 'Aktif iş yok', emptyBidded: 'Aktif teklif yok', emptyHistory: 'Tamamlanmış iş yok', emptyPostedSub: 'İlk işini yayınla.', emptyBiddedSub: 'İşlere göz at ve ilk teklifini gönder.', emptyHistorySub: 'Tamamlananlar burada görünecek.' },
+  chats: { ...(tr.chats || {}), sayHi: 'Sohbeti başlatmak için merhaba de', viewJob: 'İşi görüntüle' },
+  post: { ...(tr.post || {}), description: 'Açıklama', photos: 'Fotoğraflar' },
+});
+
+Object.assign(ar, {
+  job: { details: 'تفاصيل العمل', offers: 'العروض ({n})', noOffers: 'لا توجد عروض بعد', sendOffer: 'إرسال عرض', updateOffer: 'تحديث العرض', chat: 'محادثة', hire: 'وظّف', hired: 'مُعيّن', markComplete: 'وضع علامة كمكتمل', leaveReview: 'اترك تقييمًا', reviewCustomer: 'قيّم العميل', hiredChatCustomer: 'محادثة مع العميل', waitingForOffers: 'في انتظار العروض...', jobIs: 'هذا العمل {status}.' },
+  listing: { item: 'المنتج', markSold: 'وضع علامة كمباع', contactSeller: 'محادثة البائع', unavailable: 'هذا المنتج لم يعد متاحًا.' },
+  myJobs: { title: 'أعمالي', posted: 'المنشور', bidded: 'العروض', history: 'السجل', emptyPosted: 'لا توجد أعمال نشطة', emptyBidded: 'لا توجد عروض نشطة', emptyHistory: 'لا توجد أعمال منجزة', emptyPostedSub: 'انشر أول عمل.', emptyBiddedSub: 'تصفّح وأرسل أول عرض.', emptyHistorySub: 'ستظهر الأعمال المنجزة هنا.' },
+  chats: { ...(ar.chats || {}), sayHi: 'قل مرحبًا لبدء المحادثة', viewJob: 'عرض العمل' },
+  post: { ...(ar.post || {}), description: 'الوصف', photos: 'صور' },
+});
+
+Object.assign(hi, {
+  job: { details: 'काम की जानकारी', offers: 'ऑफर्स ({n})', noOffers: 'अभी कोई ऑफर नहीं', sendOffer: 'ऑफर भेजें', updateOffer: 'ऑफर अपडेट करें', chat: 'चैट', hire: 'नियुक्त करें', hired: 'नियुक्त', markComplete: 'पूरा हुआ मार्क करें', leaveReview: 'रिव्यू दें', reviewCustomer: 'ग्राहक को रेट करें', hiredChatCustomer: 'ग्राहक से चैट', waitingForOffers: 'ऑफर्स की प्रतीक्षा…', jobIs: 'यह काम {status} है.' },
+  listing: { item: 'आइटम', markSold: 'बिक्री मार्क करें', contactSeller: 'विक्रेता से चैट', unavailable: 'यह आइटम उपलब्ध नहीं है।' },
+  myJobs: { title: 'मेरे काम', posted: 'पोस्ट किए', bidded: 'ऑफर दिए', history: 'इतिहास', emptyPosted: 'सक्रिय काम नहीं', emptyBidded: 'सक्रिय ऑफर नहीं', emptyHistory: 'पूरे किए हुए काम नहीं', emptyPostedSub: 'अपना पहला काम पोस्ट करें।', emptyBiddedSub: 'ब्राउज़ करें और पहला ऑफर दें।', emptyHistorySub: 'पूरे हुए काम यहाँ दिखेंगे।' },
+  chats: { ...(hi.chats || {}), sayHi: 'शुरू करने के लिए हाय बोलें', viewJob: 'काम देखें' },
+  post: { ...(hi.post || {}), description: 'विवरण', photos: 'तस्वीरें' },
+});
+
+Object.assign(zh, {
+  job: { details: '工作详情', offers: '报价 ({n})', noOffers: '暂无报价', sendOffer: '发送报价', updateOffer: '更新报价', chat: '聊天', hire: '雇佣', hired: '已雇佣', markComplete: '标记为已完成', leaveReview: '发表评价', reviewCustomer: '评价客户', hiredChatCustomer: '与客户聊天', waitingForOffers: '等待报价...', jobIs: '此工作为 {status}。' },
+  listing: { item: '商品', markSold: '标记已售', contactSeller: '联系卖家', unavailable: '此商品已不再可用。' },
+  myJobs: { title: '我的工作', posted: '已发布', bidded: '已报价', history: '历史', emptyPosted: '暂无活动工作', emptyBidded: '暂无活动报价', emptyHistory: '暂无已完成', emptyPostedSub: '发布你的第一个工作。', emptyBiddedSub: '浏览并发送首个报价。', emptyHistorySub: '已完成的工作将在此显示。' },
+  chats: { ...(zh.chats || {}), sayHi: '打个招呼开始聊天', viewJob: '查看工作' },
+  post: { ...(zh.post || {}), description: '描述', photos: '照片' },
+});
+
+Object.assign(ja, {
+  job: { details: '仕事の詳細', offers: 'オファー ({n})', noOffers: 'まだオファーはありません', sendOffer: 'オファーを送信', updateOffer: 'オファーを更新', chat: 'チャット', hire: '採用', hired: '採用済み', markComplete: '完了としてマーク', leaveReview: 'レビューを投稿', reviewCustomer: '顧客を評価', hiredChatCustomer: '顧客とチャット', waitingForOffers: 'オファーを待っています...', jobIs: 'このお仕事は {status} です。' },
+  listing: { item: 'アイテム', markSold: '販売済みにする', contactSeller: '出品者と連絡', unavailable: 'この商品はもう利用できません。' },
+  myJobs: { title: '自分の仕事', posted: '投稿済み', bidded: 'オファー中', history: '履歴', emptyPosted: 'アクティブな仕事はありません', emptyBidded: 'アクティブなオファーはありません', emptyHistory: '完了した仕事はありません', emptyPostedSub: '最初の仕事を投稿しましょう。', emptyBiddedSub: '仕事を見て最初のオファーを送りましょう。', emptyHistorySub: '完了した仕事はここに表示されます。' },
+  chats: { ...(ja.chats || {}), sayHi: 'あいさつして会話を始めよう', viewJob: '仕事を見る' },
+  post: { ...(ja.post || {}), description: '説明', photos: '写真' },
+});
+

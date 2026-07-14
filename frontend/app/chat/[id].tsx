@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { apiFetch, wsUrl } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
+import { useI18n } from '@/src/i18n';
 
 type Msg = { message_id: string; sender_id: string; sender_name: string; text: string; created_at: string };
 type Thread = { thread_id: string; job_id: string; job_title: string; participants: string[] };
@@ -13,6 +14,7 @@ type Thread = { thread_id: string; job_id: string; job_title: string; participan
 export default function ChatThread() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { token, user } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [thread, setThread] = useState<Thread | null>(null);
@@ -129,7 +131,7 @@ export default function ChatThread() {
             ListEmptyComponent={
               <View style={{ alignItems: 'center', paddingVertical: spacing.xxxl }}>
                 <Ionicons name="chatbubble-ellipses-outline" size={40} color={colors.muted} />
-                <Text style={{ color: colors.muted, marginTop: spacing.sm }}>Say hi to start the conversation</Text>
+                <Text style={{ color: colors.muted, marginTop: spacing.sm }}>{t('chats.sayHi')}</Text>
               </View>
             }
           />
@@ -139,7 +141,7 @@ export default function ChatThread() {
               style={styles.input}
               value={text}
               onChangeText={setText}
-              placeholder="Type a message"
+              placeholder={t('chats.typeMessage')}
               placeholderTextColor={colors.muted}
               multiline
             />
