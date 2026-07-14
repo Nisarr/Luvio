@@ -29,6 +29,18 @@ db = client[os.environ['DB_NAME']]
 JWT_SECRET = os.environ.get('JWT_SECRET', 'localtasker-dev-secret-change-in-prod')
 JWT_ALGO = 'HS256'
 OTP_DEV_MODE = os.environ.get('OTP_DEV_MODE', '1') == '1'  # returns code in response for dev
+TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '').strip()
+TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '').strip()
+TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '').strip()
+
+twilio_client = None
+if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER:
+    try:
+        from twilio.rest import Client as _TwilioClient
+        twilio_client = _TwilioClient(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
+    except Exception:
+        twilio_client = None
+
 STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', '')
 FRONTEND_URL = os.environ.get('FRONTEND_URL', '')
 stripe_checkout: Optional[StripeCheckout] = None
@@ -272,11 +284,23 @@ async def otp_send(body: OtpSendIn):
         }},
         upsert=True,
     )
-    # DEV mode: return the code in the response so the app can display it.
-    # In production, send via SMS provider here and return only {"sent": True}.
-    resp = {"sent": True, "expires_in": 600}
-    if OTP_DEV_MODE:
+    # Try to send SMS via Twilio if configured
+    twilio_sent = False
+    twilio_error: Optional[str] = None
+    if twilio_client:
+        try:
+            msg_body = f"Your Luvio verification code is {code}. It expires in 10 minutes."
+            twilio_client.messages.create(to=phone, from_=TWILIO_FROM_NUMBER, body=msg_body)
+            twilio_sent = True
+        except Exception as e:
+            twilio_error = str(e)
+            logger.warning("Twilio SMS failed: %s", twilio_error)
+    resp: Dict[str, Any] = {"sent": True, "expires_in": 600, "via": "twilio" if twilio_sent else "dev"}
+    # Expose the code only when Twilio didn't send AND dev mode is on
+    if not twilio_sent and OTP_DEV_MODE:
         resp["dev_code"] = code
+    if twilio_error and OTP_DEV_MODE:
+        resp["twilio_error"] = twilio_error
     return resp
 
 
