@@ -9,6 +9,7 @@ import { apiFetch } from '@/src/api/client';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { Button } from '@/src/components/Button';
 import { useI18n, LANGUAGES } from '@/src/i18n';
+import { pickImage } from '@/src/api/images';
 
 type Review = { rating: number; comment: string; reviewer_name: string; created_at: string };
 type FullUser = any & { reviews?: Review[] };
@@ -32,6 +33,22 @@ export default function Profile() {
   const [otpCode, setOtpCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  const changePhoto = async () => {
+    const img = await pickImage();
+    if (!img) return;
+    setPhotoBusy(true);
+    try {
+      const updated = await apiFetch<any>('/users/me', {
+        method: 'PATCH', token: token || undefined,
+        body: { avatar_url: img },
+      });
+      setUser(updated);
+    } catch (e: any) {
+      Alert.alert('Error', e.message || 'Could not upload photo');
+    } finally { setPhotoBusy(false); }
+  };
 
   useEffect(() => {
     (async () => {
@@ -95,13 +112,22 @@ export default function Profile() {
     <View style={styles.root} testID="profile-screen">
       <SafeAreaView edges={['top']} style={styles.headerWrap}>
         <View style={styles.avatarWrap}>
-          {user.avatar_url ? (
-            <Image source={user.avatar_url} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.avatarFallback]}>
-              <Text style={styles.avatarText}>{user.name?.slice(0, 1).toUpperCase() || '?'}</Text>
+          <Pressable onPress={changePhoto} testID="profile-change-photo" style={styles.avatarPress}>
+            {user.avatar_url ? (
+              <Image source={user.avatar_url} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatar, styles.avatarFallback]}>
+                <Text style={styles.avatarText}>{user.name?.slice(0, 1).toUpperCase() || '?'}</Text>
+              </View>
+            )}
+            <View style={styles.cameraBadge}>
+              {photoBusy ? (
+                <Ionicons name="hourglass-outline" size={13} color="#fff" />
+              ) : (
+                <Ionicons name="camera" size={13} color="#fff" />
+              )}
             </View>
-          )}
+          </Pressable>
           <View style={{ marginLeft: spacing.md, flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
               <Text style={styles.name}>{user.name}</Text>
@@ -313,6 +339,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg, paddingBottom: spacing.lg,
   },
   avatarWrap: { flexDirection: 'row', alignItems: 'center', paddingTop: spacing.md },
+  avatarPress: { position: 'relative' },
+  cameraBadge: {
+    position: 'absolute', bottom: 0, right: 0,
+    width: 24, height: 24, borderRadius: 12,
+    backgroundColor: colors.brandPrimary,
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: colors.surfaceSecondary,
+  },
   avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.brandTertiary },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: colors.onBrandTertiary, fontWeight: '700', fontSize: 28 },
