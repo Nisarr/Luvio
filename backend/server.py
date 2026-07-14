@@ -931,13 +931,23 @@ async def list_threads(authorization: Optional[str] = Header(None)):
     threads = await db.threads.find(
         {"participants": user["user_id"]}, {"_id": 0}
     ).sort("last_message_at", -1).to_list(200)
-    # attach other participant info
+    # Collect all "other" participant ids and batch-fetch users to avoid N+1 queries
+    other_ids: List[str] = []
     for t in threads:
-        other_id = [p for p in t["participants"] if p != user["user_id"]]
-        other_id = other_id[0] if other_id else None
-        if other_id:
-            other = await db.users.find_one({"user_id": other_id}, {"_id": 0, "name": 1, "avatar_url": 1, "user_id": 1})
-            t["other"] = other
+        others = [p for p in t["participants"] if p != user["user_id"]]
+        if others:
+            other_ids.append(others[0])
+    users_map: Dict[str, Any] = {}
+    if other_ids:
+        users_list = await db.users.find(
+            {"user_id": {"$in": list(set(other_ids))}},
+            {"_id": 0, "name": 1, "avatar_url": 1, "user_id": 1},
+        ).to_list(None)
+        users_map = {u["user_id"]: u for u in users_list}
+    for t in threads:
+        others = [p for p in t["participants"] if p != user["user_id"]]
+        if others:
+            t["other"] = users_map.get(others[0])
     return threads
 
 
