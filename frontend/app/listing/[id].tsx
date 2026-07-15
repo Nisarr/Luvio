@@ -25,6 +25,7 @@ const REPORT_REASONS = [
 export default function ListingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { token, user } = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [listing, setListing] = useState<Listing | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,8 +53,8 @@ export default function ListingDetail() {
 
   const openChat = async () => {
     try {
-      const t = await apiFetch<{ thread_id: string }>(`/listings/${id}/thread`, { method: 'POST', token: token || undefined });
-      router.push(`/chat/${t.thread_id}`);
+      const th = await apiFetch<{ thread_id: string }>(`/listings/${id}/thread`, { method: 'POST', token: token || undefined });
+      router.push(`/chat/${th.thread_id}`);
     } catch (e: any) { Alert.alert('Error', e.message); }
   };
 
