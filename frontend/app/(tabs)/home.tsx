@@ -217,6 +217,65 @@ export default function Home() {
               onPress={() => router.push(`/job/${item.job_id}`)}
             />
           )}
+          ListHeaderComponent={
+            <View style={{ marginBottom: spacing.md }}>
+              <Text style={styles.heroTitle}>Connect with your community</Text>
+              <Text style={styles.heroSub}>Find work, get help, buy, sell, or give away.</Text>
+              <View style={styles.discoveryGrid}>
+                <Pressable
+                  style={[styles.discoveryCard, { backgroundColor: '#E7F0EA' }]}
+                  onPress={() => { setSelectedCat('All'); load(); }}
+                  testID="disc-find-work"
+                >
+                  <View style={[styles.discoveryIcon, { backgroundColor: '#4E7A3A' }]}>
+                    <Ionicons name="briefcase" size={18} color="#FFF" />
+                  </View>
+                  <Text style={styles.discoveryTitle}>Find Work</Text>
+                  <Text style={styles.discoverySub}>Jobs near you</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.discoveryCard, { backgroundColor: '#FFF3E4' }]}
+                  onPress={() => router.push('/post-job' as any)}
+                  testID="disc-get-help"
+                >
+                  <View style={[styles.discoveryIcon, { backgroundColor: '#E07A2B' }]}>
+                    <Ionicons name="hand-right" size={18} color="#FFF" />
+                  </View>
+                  <Text style={styles.discoveryTitle}>Get Help</Text>
+                  <Text style={styles.discoverySub}>Post a small job</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.discoveryCard, { backgroundColor: '#FFF9DB' }]}
+                  onPress={() => router.push('/(tabs)/market' as any)}
+                  testID="disc-buy-sell"
+                >
+                  <View style={[styles.discoveryIcon, { backgroundColor: '#C69C1F' }]}>
+                    <Ionicons name="storefront" size={18} color="#FFF" />
+                  </View>
+                  <Text style={styles.discoveryTitle}>Buy & Sell</Text>
+                  <Text style={styles.discoverySub}>Local marketplace</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.discoveryCard, { backgroundColor: '#EDE7FF' }]}
+                  onPress={() => router.push('/post-item?type=giveaway' as any)}
+                  testID="disc-give-away"
+                >
+                  <View style={[styles.discoveryIcon, { backgroundColor: '#6E4CFF' }]}>
+                    <Ionicons name="gift" size={18} color="#FFF" />
+                  </View>
+                  <Text style={styles.discoveryTitle}>Give Away</Text>
+                  <Text style={styles.discoverySub}>Share for free</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Jobs near you</Text>
+                <Pressable onPress={() => router.push('/map' as any)}>
+                  <Text style={styles.sectionLink}>View on map ›</Text>
+                </Pressable>
+              </View>
+            </View>
+          }
           contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brandPrimary} />}
           ListEmptyComponent={
@@ -309,4 +368,44 @@ const styles = StyleSheet.create({
     paddingVertical: 12, paddingHorizontal: spacing.xl, borderRadius: radius.pill,
   },
   emptyBtnText: { color: colors.onBrandPrimary, fontWeight: '700', fontSize: typography.size.base },
+  heroTitle: {
+    fontSize: typography.size.xxl, fontWeight: '800',
+    color: colors.onSurface, marginBottom: 4,
+  },
+  heroSub: {
+    fontSize: typography.size.base, color: colors.onSurfaceSecondary,
+    marginBottom: spacing.md,
+  },
+  discoveryGrid: {
+    flexDirection: 'row', flexWrap: 'wrap',
+    justifyContent: 'space-between', rowGap: spacing.sm,
+  },
+  discoveryCard: {
+    width: '48%',
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    minHeight: 92,
+  },
+  discoveryIcon: {
+    width: 34, height: 34, borderRadius: 17,
+    alignItems: 'center', justifyContent: 'center',
+    marginBottom: 6,
+  },
+  discoveryTitle: {
+    fontSize: typography.size.base, fontWeight: '800',
+    color: colors.onSurface,
+  },
+  discoverySub: {
+    fontSize: 12, color: colors.onSurfaceSecondary, marginTop: 2,
+  },
+  sectionHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginTop: spacing.lg, marginBottom: spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: typography.size.lg, fontWeight: '700', color: colors.onSurface,
+  },
+  sectionLink: {
+    fontSize: typography.size.sm, color: colors.brandPrimary, fontWeight: '700',
+  },
 });

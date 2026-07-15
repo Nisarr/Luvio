@@ -10,6 +10,8 @@ import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { Button } from '@/src/components/Button';
 import { useI18n, LANGUAGES } from '@/src/i18n';
 import { pickImage } from '@/src/api/images';
+import { COUNTRIES, findCountry } from '@/src/data/countryList';
+import { CURRENCIES, currencyForCountry, currencyOptions } from '@/src/utils/currency';
 
 type Review = { rating: number; comment: string; reviewer_name: string; created_at: string };
 type FullUser = any & { reviews?: Review[] };
@@ -21,9 +23,13 @@ export default function Profile() {
   const currentLang = LANGUAGES.find(l => l.code === lang);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user?.name || '');
+  const [username, setUsername] = useState(user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [city, setCity] = useState(user?.city || '');
   const [area, setArea] = useState(user?.area || '');
+  const [country, setCountry] = useState(user?.country || '');
+  const [countryCode, setCountryCode] = useState<string>(user?.country_code || '');
+  const [currency, setCurrency] = useState<string>(user?.currency || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [skillsText, setSkillsText] = useState((user?.skills || []).join(', '));
   const [fullUser, setFullUser] = useState<FullUser | null>(null);
@@ -34,6 +40,8 @@ export default function Profile() {
   const [devCode, setDevCode] = useState<string | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
+  const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
 
   const changePhoto = async () => {
     const img = await pickImage();
@@ -64,9 +72,14 @@ export default function Profile() {
     setSaving(true);
     try {
       const skills = skillsText.split(',').map(s => s.trim()).filter(Boolean);
+      const body: any = { name, bio, city, area, phone, skills, account_type: accountType };
+      if (username) body.username = username;
+      if (country) body.country = country;
+      if (countryCode) body.country_code = countryCode;
+      if (currency) body.currency = currency;
       const updated = await apiFetch<any>('/users/me', {
         method: 'PATCH', token: token || undefined,
-        body: { name, bio, city, area, phone, skills, account_type: accountType },
+        body,
       });
       setUser(updated);
       setEditing(false);
@@ -131,13 +144,10 @@ export default function Profile() {
           <View style={{ marginLeft: spacing.md, flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
               <Text style={styles.name}>{user.name}</Text>
-              {user.phone_verified ? (
-                <View style={styles.verifiedPill}>
-                  <Ionicons name="shield-checkmark" size={11} color="#fff" />
-                  <Text style={styles.verifiedText}>Verified</Text>
-                </View>
-              ) : null}
             </View>
+            {user.username ? (
+              <Text style={styles.username}>@{user.username}</Text>
+            ) : null}
             <Text style={styles.email}>{user.email}</Text>
             {user.phone ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
@@ -162,6 +172,28 @@ export default function Profile() {
             <Ionicons name={editing ? 'close' : 'create-outline'} size={20} color={colors.onSurface} />
           </Pressable>
         </View>
+
+        {/* Trust badges row */}
+        <View style={styles.trustRow}>
+          <View style={[styles.trustPill, user.phone_verified && styles.trustPillActive]}>
+            <Ionicons name={user.phone_verified ? 'shield-checkmark' : 'shield-outline'} size={12} color={user.phone_verified ? '#fff' : colors.muted} />
+            <Text style={[styles.trustText, user.phone_verified && { color: '#fff' }]}>
+              {user.phone_verified ? 'Phone verified' : 'Verify phone'}
+            </Text>
+          </View>
+          <View style={[styles.trustPill, user.email_verified && styles.trustPillActive]}>
+            <Ionicons name={user.email_verified ? 'mail-open' : 'mail-outline'} size={12} color={user.email_verified ? '#fff' : colors.muted} />
+            <Text style={[styles.trustText, user.email_verified && { color: '#fff' }]}>
+              {user.email_verified ? 'Email verified' : 'Verify email'}
+            </Text>
+          </View>
+          <View style={styles.trustPillJobs}>
+            <Ionicons name="checkmark-circle" size={12} color={colors.brandPrimary} />
+            <Text style={styles.trustJobsText}>
+              {(fullUser?.completed_jobs ?? user.completed_jobs ?? 0)} completed
+            </Text>
+          </View>
+        </View>
       </SafeAreaView>
 
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}>
@@ -169,6 +201,16 @@ export default function Profile() {
           <View>
             <Text style={styles.label}>Name</Text>
             <TextInput testID="profile-name-input" style={styles.input} value={name} onChangeText={setName} />
+            <Text style={styles.label}>Username</Text>
+            <TextInput
+              testID="profile-username-input"
+              style={styles.input}
+              value={username}
+              onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+              placeholder="e.g. sara_rossi"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+            />
             <Text style={styles.label}>Bio</Text>
             <TextInput
               testID="profile-bio-input"
@@ -187,6 +229,30 @@ export default function Profile() {
                 <TextInput testID="profile-area-input" style={styles.input} value={area} onChangeText={setArea} />
               </View>
             </View>
+            <Text style={styles.label}>Country</Text>
+            <Pressable
+              style={[styles.input, styles.selectRow]}
+              onPress={() => setCountryPickerOpen(true)}
+              testID="profile-country-picker"
+            >
+              <Text style={country ? styles.selectValue : styles.selectPlaceholder}>
+                {country ? `${findCountry(countryCode)?.flag || ''} ${country}` : 'Choose country'}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+            </Pressable>
+            <Text style={styles.label}>Currency</Text>
+            <Pressable
+              style={[styles.input, styles.selectRow]}
+              onPress={() => setCurrencyPickerOpen(true)}
+              testID="profile-currency-picker"
+            >
+              <Text style={currency ? styles.selectValue : styles.selectPlaceholder}>
+                {currency
+                  ? `${CURRENCIES[currency]?.symbol || ''} ${CURRENCIES[currency]?.name || currency}`
+                  : 'Choose currency'}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+            </Pressable>
             <Text style={styles.label}>Phone</Text>
             <TextInput testID="profile-phone-input" style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
             <Text style={styles.label}>Skills (comma separated)</Text>
@@ -244,6 +310,11 @@ export default function Profile() {
               <Pressable style={styles.activityRow} onPress={() => router.push('/about' as any)} testID="profile-about">
                 <View style={styles.activityIcon}><Ionicons name="information-circle-outline" size={18} color={colors.onBrandTertiary} /></View>
                 <Text style={styles.activityText}>{t('about.title')}</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/legal' as any)} testID="profile-legal">
+                <View style={styles.activityIcon}><Ionicons name="shield-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>Legal & Support</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.muted} />
               </Pressable>
             </View>
@@ -332,6 +403,75 @@ export default function Profile() {
           </View>
         </View>
       </Modal>
+
+      {/* Country picker modal */}
+      <Modal visible={countryPickerOpen} animationType="slide" onRequestClose={() => setCountryPickerOpen(false)}>
+        <SafeAreaView style={styles.root} edges={['top']}>
+          <View style={styles.pickerHeader}>
+            <Pressable onPress={() => setCountryPickerOpen(false)} style={styles.pickerClose}>
+              <Ionicons name="close" size={22} color={colors.onSurface} />
+            </Pressable>
+            <Text style={styles.pickerHeaderTitle}>Choose country</Text>
+            <View style={{ width: 36 }} />
+          </View>
+          <ScrollView>
+            {COUNTRIES.map((c) => {
+              const sel = countryCode === c.code;
+              return (
+                <Pressable
+                  key={c.code}
+                  style={[styles.pickerRow, sel && styles.pickerRowSel]}
+                  onPress={() => {
+                    setCountry(c.name);
+                    setCountryCode(c.code);
+                    // Auto-set currency from country if not manually chosen
+                    if (!currency) {
+                      const cur = currencyForCountry(c.code);
+                      setCurrency(cur.code);
+                    }
+                    setCountryPickerOpen(false);
+                  }}
+                  testID={`country-${c.code}`}
+                >
+                  <Text style={styles.pickerFlag}>{c.flag}</Text>
+                  <Text style={styles.pickerRowText}>{c.name}</Text>
+                  {sel ? <Ionicons name="checkmark" size={18} color={colors.brandPrimary} /> : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
+      {/* Currency picker modal */}
+      <Modal visible={currencyPickerOpen} animationType="slide" onRequestClose={() => setCurrencyPickerOpen(false)}>
+        <SafeAreaView style={styles.root} edges={['top']}>
+          <View style={styles.pickerHeader}>
+            <Pressable onPress={() => setCurrencyPickerOpen(false)} style={styles.pickerClose}>
+              <Ionicons name="close" size={22} color={colors.onSurface} />
+            </Pressable>
+            <Text style={styles.pickerHeaderTitle}>Choose currency</Text>
+            <View style={{ width: 36 }} />
+          </View>
+          <ScrollView>
+            {currencyOptions().map((c) => {
+              const sel = currency === c.code;
+              return (
+                <Pressable
+                  key={c.code}
+                  style={[styles.pickerRow, sel && styles.pickerRowSel]}
+                  onPress={() => { setCurrency(c.code); setCurrencyPickerOpen(false); }}
+                  testID={`currency-${c.code}`}
+                >
+                  <Text style={styles.currencySymbol}>{c.symbol}</Text>
+                  <Text style={styles.pickerRowText}>{c.name} ({c.code})</Text>
+                  {sel ? <Ionicons name="checkmark" size={18} color={colors.brandPrimary} /> : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </View>
   );
 }
@@ -358,6 +498,62 @@ const styles = StyleSheet.create({
   name: { fontSize: typography.size.xl, fontWeight: '700', color: colors.onSurface },
   email: { fontSize: typography.size.sm, color: colors.onSurfaceTertiary, marginTop: 2 },
   ratingRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs },
+  username: {
+    color: colors.brandPrimary, fontSize: typography.size.sm,
+    fontWeight: '700', marginTop: 2,
+  },
+  trustRow: {
+    flexDirection: 'row', flexWrap: 'wrap', gap: 6,
+    paddingHorizontal: spacing.lg, paddingBottom: spacing.md,
+  },
+  trustPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 8, paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceTertiary,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  trustPillActive: {
+    backgroundColor: colors.brandPrimary,
+    borderColor: colors.brandPrimary,
+  },
+  trustText: { fontSize: 11, color: colors.onSurfaceSecondary, fontWeight: '700' },
+  trustPillJobs: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 8, paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brandTertiary,
+  },
+  trustJobsText: { fontSize: 11, color: colors.onBrandTertiary, fontWeight: '700' },
+  selectRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  },
+  selectValue: { color: colors.onSurface, fontSize: typography.size.base, fontWeight: '600' },
+  selectPlaceholder: { color: colors.muted, fontSize: typography.size.base },
+  pickerHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    borderBottomWidth: 1, borderBottomColor: colors.divider,
+    backgroundColor: colors.surfaceSecondary,
+  },
+  pickerHeaderTitle: { fontSize: typography.size.lg, fontWeight: '700', color: colors.onSurface },
+  pickerClose: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: colors.surfaceTertiary,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  pickerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingHorizontal: spacing.lg, paddingVertical: 14,
+    borderBottomWidth: 1, borderBottomColor: colors.divider,
+  },
+  pickerRowSel: { backgroundColor: colors.brandTertiary },
+  pickerFlag: { fontSize: 22 },
+  pickerRowText: { flex: 1, fontSize: typography.size.base, color: colors.onSurface, fontWeight: '600' },
+  currencySymbol: {
+    width: 28, fontSize: typography.size.lg, fontWeight: '800',
+    color: colors.brandPrimary, textAlign: 'center',
+  },
   ratingText: { color: colors.onSurfaceSecondary, marginLeft: 4, fontSize: typography.size.sm, fontWeight: '600' },
   editBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceTertiary, alignItems: 'center', justifyContent: 'center' },
   card: {

@@ -8,6 +8,8 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography, shadows } from '@/src/theme/tokens';
+import { useCurrency } from '@/src/hooks/useCurrency';
+import { formatMoney } from '@/src/utils/currency';
 
 type Category = { key: string; label: string; icon: string };
 type Listing = {
@@ -25,6 +27,7 @@ type Listing = {
 };
 
 export default function Market() {
+  const { format } = useCurrency();
   const { token, user } = useAuth();
   const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
@@ -114,7 +117,7 @@ export default function Market() {
         </View>
         <View style={styles.cardBody}>
           <Text style={styles.price} numberOfLines={1}>
-            {isFree ? 'Free' : `$${Math.round(item.price)}`}
+            {isFree ? 'Free' : (item.currency && item.currency !== 'USD' ? formatMoney(item.price, item.currency) : format(item.price))}
           </Text>
           <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
           <View style={styles.metaRow}>

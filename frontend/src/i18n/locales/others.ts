@@ -205,6 +205,19 @@ export const ja: DeepPartial<Dict> = {
   language: { title: '言語', chooseSub: '言語を選択' },
 };
 
+export const bn: DeepPartial<Dict> = {
+  common: { ok: 'ঠিক আছে', cancel: 'বাতিল', save: 'সেভ', delete: 'মুছুন', edit: 'সম্পাদনা', back: 'ফিরে যান', next: 'পরবর্তী', continue: 'চালিয়ে যান', submit: 'জমা দিন', close: 'বন্ধ', loading: 'লোড হচ্ছে…', search: 'অনুসন্ধান', all: 'সব', free: 'ফ্রি', verified: 'যাচাইকৃত', verify: 'যাচাই করুন', required: 'সব প্রয়োজনীয় ঘর পূরণ করুন' },
+  brand: { name: 'লুভিও', tagline: 'কাছাকাছি সাহায্য খুঁজুন বা স্থানীয় কাজ থেকে আয় করুন', join: 'লুভিওতে যোগ দিন' },
+  auth: { welcomeBack: 'স্বাগতম আবার', login: 'লগ ইন', signup: 'নিবন্ধন', createAccount: 'অ্যাকাউন্ট তৈরি করুন', emailOrPhone: 'ইমেইল বা ফোন', email: 'ইমেইল', phone: 'ফোন নম্বর', password: 'পাসওয়ার্ড', fullName: 'পুরো নাম', forgotPassword: 'পাসওয়ার্ড ভুলে গেছেন?', or: 'অথবা', continueWithGoogle: 'গুগল দিয়ে চালিয়ে যান', verifyPhoneTitle: 'ফোন নম্বর যাচাই করুন', sendCode: 'কোড পাঠান', verifyCreate: 'যাচাই ও তৈরি', useAsTitle: 'আমি লুভিও ব্যবহার করতে চাই', role_both: 'একের ভিতর সব', role_customer: 'গ্রাহক', role_worker: 'কর্মী', role_seller: 'বিক্রেতা', backToLogin: 'লগইনে ফিরে যান' },
+  tabs: { jobs: 'কাজ', market: 'বাজার', post: 'পোস্ট', chats: 'চ্যাট', profile: 'প্রোফাইল' },
+  home: { setYourCity: 'আপনার শহর নির্বাচন করুন', noJobs: 'কাছাকাছি কোনো কাজ নেই', postAJob: 'একটি কাজ পোস্ট করুন' },
+  market: { title: 'কমিউনিটি মার্কেট', subtitle: 'কিনুন, বিক্রি করুন বা বিনামূল্যে দিন', forSale: 'বিক্রয়ের জন্য', freeStuff: 'বিনামূল্যে', empty: 'এখনও কোনো তালিকা নেই', postAnItem: 'একটি আইটেম পোস্ট করুন' },
+  post: { chooserTitle: 'আপনি কি পোস্ট করতে চান?', postJob: 'একটি কাজ পোস্ট করুন', postItem: 'একটি আইটেম বিক্রি বা দিন' },
+  profile: { activity: 'কার্যকলাপ', myJobs: 'আমার কাজ', myListings: 'আমার তালিকা', notifications: 'বিজ্ঞপ্তি', logout: 'লগ আউট', language: 'ভাষা' },
+  chats: { title: 'চ্যাট', empty: 'এখনও কোনো কথোপকথন নেই', typeMessage: 'একটি বার্তা টাইপ করুন' },
+  language: { title: 'ভাষা', chooseSub: 'আপনার পছন্দের ভাষা বেছে নিন' },
+};
+
 // ---- Deep-screen translations added for remaining languages ----
 // Each object is merged over the existing language dictionaries below.
 

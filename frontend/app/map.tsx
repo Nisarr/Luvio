@@ -12,14 +12,15 @@ import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { geocodeSearch, GeocodeResult, openDirections } from '@/src/utils/maps';
+import { formatMoney } from '@/src/utils/currency';
 
 type Job = {
-  job_id: string; title: string; category: string; budget?: number;
+  job_id: string; title: string; category: string; budget?: number; currency?: string;
   city?: string; area?: string; lat?: number; lng?: number; distance_km?: number;
 };
 type Listing = {
   listing_id: string; title: string; listing_type: 'sell' | 'giveaway';
-  price?: number; city?: string; lat?: number; lng?: number; distance_km?: number;
+  price?: number; currency?: string; city?: string; lat?: number; lng?: number; distance_km?: number;
 };
 
 type Tab = 'jobs' | 'market';
@@ -247,10 +248,10 @@ export default function MapScreen() {
             <Text style={styles.cardTitle} numberOfLines={1}>{(selectedItem as any).title}</Text>
             <Text style={styles.cardSub} numberOfLines={1}>
               {tab === 'jobs'
-                ? `${(selectedItem as Job).category || 'Job'} · ${(selectedItem as Job).budget ? `$${(selectedItem as Job).budget}` : 'Open'}`
+                ? `${(selectedItem as Job).category || 'Job'} · ${(selectedItem as Job).budget ? formatMoney((selectedItem as Job).budget, (selectedItem as Job).currency || 'USD') : 'Open'}`
                 : (selectedItem as Listing).listing_type === 'giveaway'
                   ? 'FREE'
-                  : `$${(selectedItem as Listing).price ?? 0}`}
+                  : formatMoney((selectedItem as Listing).price ?? 0, (selectedItem as Listing).currency || 'USD')}
               {selectedItem?.distance_km != null ? ` · ${selectedItem.distance_km} km` : ''}
             </Text>
           </View>

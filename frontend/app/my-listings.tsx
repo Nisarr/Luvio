@@ -7,14 +7,17 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography, shadows } from '@/src/theme/tokens';
+import { useCurrency } from '@/src/hooks/useCurrency';
+import { formatMoney } from '@/src/utils/currency';
 
 type L = {
-  listing_id: string; title: string; price: number; listing_type: 'sell' | 'giveaway';
+  listing_id: string; title: string; price: number; currency?: string; listing_type: 'sell' | 'giveaway';
   photos?: string[]; status: string; city: string; area: string;
 };
 
 export default function MyListings() {
   const { token } = useAuth();
+  const { format } = useCurrency();
   const router = useRouter();
   const [items, setItems] = useState<L[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,7 +68,7 @@ export default function MyListings() {
                 </View>
                 <View style={{ flex: 1, marginLeft: spacing.md }}>
                   <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
-                  <Text style={styles.price}>{isFree ? 'FREE' : `$${Math.round(item.price)}`}</Text>
+                  <Text style={styles.price}>{isFree ? 'FREE' : (item.currency && item.currency !== 'USD' ? formatMoney(item.price, item.currency) : format(item.price))}</Text>
                   <View style={styles.metaRow}>
                     <View style={[styles.statusPill, item.status === 'sold' && { backgroundColor: colors.brandTertiary }]}>
                       <Text style={styles.statusText}>{item.status.toUpperCase()}</Text>

@@ -2,20 +2,21 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { I18nManager, Platform } from 'react-native';
 import * as Localization from 'expo-localization';
 import { en } from './locales/en';
-import { es, fr, de, pt, it, ar, zh, hi, tr, ru, ja } from './locales/others';
+import { es, fr, de, pt, it, ar, zh, hi, tr, ru, ja, bn } from './locales/others';
 import * as SecureStore from 'expo-secure-store';
 
 export type LangCode =
   | 'en' | 'es' | 'fr' | 'de' | 'pt' | 'it'
-  | 'ar' | 'zh' | 'hi' | 'tr' | 'ru' | 'ja';
+  | 'ar' | 'zh' | 'hi' | 'tr' | 'ru' | 'ja' | 'bn';
 
 export const LANGUAGES: { code: LangCode; label: string; native: string; flag: string; rtl?: boolean }[] = [
   { code: 'en', label: 'English', native: 'English', flag: '🇬🇧' },
+  { code: 'it', label: 'Italian', native: 'Italiano', flag: '🇮🇹' },
+  { code: 'bn', label: 'Bangla', native: 'বাংলা', flag: '🇧🇩' },
   { code: 'es', label: 'Spanish', native: 'Español', flag: '🇪🇸' },
   { code: 'fr', label: 'French', native: 'Français', flag: '🇫🇷' },
   { code: 'de', label: 'German', native: 'Deutsch', flag: '🇩🇪' },
   { code: 'pt', label: 'Portuguese', native: 'Português', flag: '🇵🇹' },
-  { code: 'it', label: 'Italian', native: 'Italiano', flag: '🇮🇹' },
   { code: 'ru', label: 'Russian', native: 'Русский', flag: '🇷🇺' },
   { code: 'tr', label: 'Turkish', native: 'Türkçe', flag: '🇹🇷' },
   { code: 'ar', label: 'Arabic', native: 'العربية', flag: '🇸🇦', rtl: true },
@@ -24,7 +25,7 @@ export const LANGUAGES: { code: LangCode; label: string; native: string; flag: s
   { code: 'ja', label: 'Japanese', native: '日本語', flag: '🇯🇵' },
 ];
 
-const TRANSLATIONS: Record<LangCode, any> = { en, es, fr, de, pt, it, ar, zh, hi, tr, ru, ja };
+const TRANSLATIONS: Record<LangCode, any> = { en, es, fr, de, pt, it, ar, zh, hi, tr, ru, ja, bn };
 const STORAGE_KEY = 'luvio_lang';
 
 async function getStoredLang(): Promise<LangCode | null> {

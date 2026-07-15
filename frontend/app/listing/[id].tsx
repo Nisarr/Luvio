@@ -9,6 +9,8 @@ import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
 import { LuvioMap } from '@/src/components/LuvioMap';
 import { openDirections } from '@/src/utils/maps';
+import { useCurrency } from '@/src/hooks/useCurrency';
+import { formatMoney } from '@/src/utils/currency';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
 import { useI18n } from '@/src/i18n';
 
@@ -23,6 +25,7 @@ const REPORT_REASONS = [
 ];
 
 export default function ListingDetail() {
+  const { format } = useCurrency();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { token, user } = useAuth();
   const { t } = useI18n();
@@ -128,7 +131,7 @@ export default function ListingDetail() {
 
         <View style={styles.content}>
           <View style={styles.priceRow}>
-            <Text style={styles.price}>{isFree ? 'FREE' : `$${Math.round(listing.price)}`}</Text>
+            <Text style={styles.price}>{isFree ? 'FREE' : (listing.currency && listing.currency !== 'USD' ? formatMoney(listing.price, listing.currency) : format(listing.price))}</Text>
             <View style={styles.categoryPill}>
               <Text style={styles.categoryText}>{listing.category}</Text>
             </View>

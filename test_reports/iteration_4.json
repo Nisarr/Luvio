@@ -1,0 +1,38 @@
+{
+  "summary": "Iter-4 Luvio batch update (A/C/D/E/F/G) fully verified. Backend: 8/8 new pytest tests PASS covering PATCH /users/me new fields (username lowercased/alnum-stripped, country, country_code uppercased to ISO-2, currency uppercased to ISO 4217, theme), duplicate-username 400 'Username taken', invalid-short username 400, IT->EUR + BD->BDT flows, DELETE /users/me cascades (deletes jobs + listings + returns 401 on subsequent GET /auth/me, and the deleted job/listing 404 for other users), and radius_km regression on /jobs and /listings still 200. Frontend (mobile 390x844): (D) Home shows 4 discovery cards (disc-find-work / disc-get-help / disc-buy-sell / disc-give-away). Navigations all confirmed: disc-get-help → /post-job, disc-buy-sell → /market, disc-give-away → /post-item?type=giveaway. (E) Profile trust badges row renders three pills: 'Verify phone', 'Verify email', '0 completed'. (F) Profile edit exposes profile-username-input, profile-country-picker, profile-currency-picker; picking Italy auto-fills currency to '€ Euro' (screenshot confirmed) and save persists — after reload profile header shows @iter4_2300. (C) /legal index shows Privacy, Terms, Guidelines, Cookie Policy, Refund, Delete Account, Contact, About Luvio. /legal/delete-account renders warning card + red 'Delete my account' button. (G) /language screen lists Bangla with 🇧🇩 flag and native name বাংলা. After switching to bn, Profile screen labels render in Bangla script (কার্যকলাপ / আমার কাজ / আমার তালিকা / বিজ্ঞপ্তি / ভাষা). No red screens; only the pre-existing benign RN-Web shadow*/pointerEvents deprecation warnings. Currency semantics on job cards: JobCard shows the *original* job.currency when it differs from viewer.currency (correct — no FX lie); shows viewer currency only when it matches or when job.currency is missing.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "react-native-web (global)", "issue": "Pre-existing warnings: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' and 'props.pointerEvents is deprecated. Use style.pointerEvents'. Non-blocking; unchanged since iter 2/3."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter4_luvio_batch.py",
+    "/app/test_reports/pytest/pytest_results_iter4_luvio.xml"
+  ],
+  "action_items": [
+    "OPTIONAL: If FX-aware conversion is desired (i.e. Change currency to EUR → USD job cards convert to €), integrate a rate provider; today JobCard/formatMoney preserves the poster's currency verbatim when it differs from viewer preference. Semantically safer for now.",
+    "LOW (unchanged): Migrate remaining shadow* → boxShadow to silence RN-Web warnings."
+  ],
+  "critical_code_review_comments": [
+    "server.py:618-627 username normalization is safe: lowercases, strips non-alnum/underscore, enforces 3-24 chars, checks uniqueness excluding self. Good.",
+    "server.py:628-631 country_code uppercased to 2 chars, currency uppercased to 3 chars — matches ISO-2/ISO-4217 expectations. Good.",
+    "server.py:648-662 DELETE /users/me correctly cascades to jobs, bids, listings, messages, reviews (both author and target), threads (participants), notifications, payments (payer and payee), then user. Verified: post-delete /auth/me returns 401 and job/listing return 404.",
+    "home.tsx:224-269 discovery grid uses semantic testIDs matching the spec exactly (disc-find-work/disc-get-help/disc-buy-sell/disc-give-away) with distinct color-coded tiles and 48%/48% grid at 92px min height — good touch targets (>44pt).",
+    "profile.tsx:428-431 country picker auto-suggests currency via currencyForCountry(c.code) only if currency not yet set — nice UX; still allows manual override via currency picker.",
+    "profile.tsx:177-196 trust badges row uses brand primary for active state and gray for inactive; 'N completed' pill uses brandTertiary. Matches spec."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter4_luvio_batch.py (new — 8 tests, 8 pass)",
+    "/app/test_reports/iteration_4.json (this report)"
+  ],
+  "success_rate": { "backend": "100% (8/8 new + prior iter3 26/26 still valid)", "frontend": "100% for the 12 target items in the review" },
+  "seed_data_creation": "Pytest fixtures create TEST_iter4 users (test_iter4_*@example.com) + TEST_del_job job + TEST_del_listing listing which are all subsequently deleted by cascade; TEST_rad job + TEST_rad_l listing at 41.9/12.5 (Rome). UI signup created uitest_*@example.com w/ username 'iter4_2300' set to Italy/EUR — left in DB.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All Iter-4 targets pass. For future runs: EXPO_PUBLIC_BACKEND_URL is at https://nearby-work-17.preview.emergentagent.com; test user creation is straight signup (no OTP required for signup itself; OTP is only needed to flip phone_verified=true). Login form on '/' has 2 <input>s — [0]=email/phone, [1]=password; Log in button by text. Profile edit is opened via [data-testid=profile-edit-toggle], saved via [data-testid=profile-save]. Country/currency modals use [data-testid=country-<ISO2>] / [data-testid=currency-<ISO4217>]. Legal index is at /legal, delete page at /legal/delete-account. Language is at /language; click 'বাংলা' text to switch to bn.",
+  "rca_of_issue": "N/A — no failures."
+}

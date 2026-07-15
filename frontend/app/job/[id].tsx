@@ -10,6 +10,8 @@ import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
 import { LuvioMap } from '@/src/components/LuvioMap';
 import { openDirections } from '@/src/utils/maps';
+import { useCurrency } from '@/src/hooks/useCurrency';
+import { formatMoney } from '@/src/utils/currency';
 import { colors, radius, spacing, typography, categoryIcons } from '@/src/theme/tokens';
 import { useI18n } from '@/src/i18n';
 
@@ -53,7 +55,14 @@ export default function JobDetail() {
   const isPoster = job && user && job.poster_id === user.user_id;
   const myBid = useMemo(() => job?.bids?.find((b: Bid) => b.worker_id === user?.user_id), [job, user]);
 
-  const currencySymbol = '$';
+  const { format: fmt, currency: userCurrency } = useCurrency();
+  const money = (amount: number | null | undefined) => {
+    if (job?.currency && job.currency !== userCurrency.code) return formatMoney(amount, job.currency);
+    return fmt(amount);
+  };
+  const currencySymbol = job?.currency
+    ? formatMoney(0, job.currency).replace(/\d|,|\.|\s|-/g, '') || '$'
+    : userCurrency.symbol;
 
   const submitBid = async () => {
     const amt = parseFloat(bidAmount);
@@ -174,7 +183,7 @@ export default function JobDetail() {
           </View>
 
           <View style={styles.pillsRow}>
-            <View style={styles.pill}><Ionicons name="cash-outline" size={14} color={colors.onSurfaceSecondary} /><Text style={styles.pillText}>{currencySymbol}{Math.round(job.budget)} budget</Text></View>
+            <View style={styles.pill}><Ionicons name="cash-outline" size={14} color={colors.onSurfaceSecondary} /><Text style={styles.pillText}>{money(job.budget)} budget</Text></View>
             <View style={styles.pill}><Ionicons name="time-outline" size={14} color={colors.onSurfaceSecondary} /><Text style={styles.pillText}>{job.hours}h</Text></View>
             <View style={styles.pill}><Ionicons name="calendar-outline" size={14} color={colors.onSurfaceSecondary} /><Text style={styles.pillText} numberOfLines={1}>{job.date_time}</Text></View>
             <View style={styles.pill}>
@@ -274,7 +283,7 @@ export default function JobDetail() {
                       )}
                     </View>
                   </View>
-                  <Text style={styles.bidAmount}>{currencySymbol}{Math.round(b.amount)}</Text>
+                  <Text style={styles.bidAmount}>{money(b.amount)}</Text>
                 </Pressable>
                 {b.message ? <Text style={styles.bidMessage}>{b.message}</Text> : null}
                 <View style={styles.bidActions}>
@@ -312,9 +321,9 @@ export default function JobDetail() {
             <View style={{ gap: spacing.sm }}>
               {job.payment_status !== 'paid' && job.payment_status !== 'cash_paid' && (
                 job.payment_method === 'cash' ? (
-                  <Button testID="job-pay-cash" title={`Confirm cash payment ($${Math.round(job.budget)})`} onPress={confirmCash} variant="secondary" />
+                  <Button testID="job-pay-cash" title={`Confirm cash payment (${money(job.budget)})`} onPress={confirmCash} variant="secondary" />
                 ) : (
-                  <Button testID="job-pay-online" title={`Pay ${currencySymbol}${Math.round(job.budget)} online`} onPress={startPayment} variant="secondary" />
+                  <Button testID="job-pay-online" title={`Pay ${money(job.budget)} online`} onPress={startPayment} variant="secondary" />
                 )
               )}
               <Button testID="job-complete-btn" title={t('job.markComplete')} onPress={complete} />
@@ -323,9 +332,9 @@ export default function JobDetail() {
             <View style={{ gap: spacing.sm }}>
               {job.payment_status !== 'paid' && job.payment_status !== 'cash_paid' && (
                 job.payment_method === 'cash' ? (
-                  <Button testID="job-pay-cash" title={`Confirm cash payment ($${Math.round(job.budget)})`} onPress={confirmCash} variant="secondary" />
+                  <Button testID="job-pay-cash" title={`Confirm cash payment (${money(job.budget)})`} onPress={confirmCash} variant="secondary" />
                 ) : (
-                  <Button testID="job-pay-online" title={`Pay ${currencySymbol}${Math.round(job.budget)} online`} onPress={startPayment} variant="secondary" />
+                  <Button testID="job-pay-online" title={`Pay ${money(job.budget)} online`} onPress={startPayment} variant="secondary" />
                 )
               )}
               <Button testID="job-review-btn" title={t('job.leaveReview')} onPress={() => setReviewModal(true)} />
@@ -357,7 +366,7 @@ export default function JobDetail() {
           <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Your offer</Text>
-            <Text style={styles.sheetSub}>Budget hint: {currencySymbol}{Math.round(job.budget)}</Text>
+            <Text style={styles.sheetSub}>Budget hint: {money(job.budget)}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.md }}>
               <Pressable onPress={() => setBidAmount(String(Math.max(1, (parseFloat(bidAmount) || 0) - 5)))} style={styles.stepper} testID="bid-decrement">
                 <Ionicons name="remove" size={22} color={colors.onSurface} />

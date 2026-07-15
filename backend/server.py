@@ -180,10 +180,15 @@ class PasswordResetIn(BaseModel):
 
 class ProfileUpdateIn(BaseModel):
     name: Optional[str] = None
+    username: Optional[str] = None
     bio: Optional[str] = None
     skills: Optional[List[str]] = None
     city: Optional[str] = None
     area: Optional[str] = None
+    country: Optional[str] = None
+    country_code: Optional[str] = None  # ISO-2, e.g. 'IT', 'BD', 'US' — used for currency & language defaults
+    currency: Optional[str] = None      # ISO 4217, e.g. 'EUR', 'BDT', 'USD'
+    theme: Optional[str] = None         # 'light' | 'dark' | 'system'
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
     lat: Optional[float] = None
@@ -610,6 +615,22 @@ async def update_me(body: ProfileUpdateIn, authorization: Optional[str] = Header
     updates = {k: v for k, v in body.dict().items() if v is not None}
     if "account_type" in updates and updates["account_type"] not in ALLOWED_ACCOUNT_TYPES:
         updates.pop("account_type")
+    if "username" in updates and updates["username"]:
+        u = updates["username"].strip().lower().replace(" ", "_")
+        u = "".join(c for c in u if c.isalnum() or c == "_")
+        if len(u) < 3 or len(u) > 24:
+            raise HTTPException(status_code=400, detail="Username must be 3–24 characters")
+        if u != user.get("username"):
+            other = await db.users.find_one({"username": u})
+            if other and other.get("user_id") != user["user_id"]:
+                raise HTTPException(status_code=400, detail="Username taken")
+        updates["username"] = u
+    if "country_code" in updates and updates["country_code"]:
+        updates["country_code"] = updates["country_code"].upper()[:2]
+    if "currency" in updates and updates["currency"]:
+        updates["currency"] = updates["currency"].upper()[:3]
+    if "theme" in updates and updates["theme"] not in ("light", "dark", "system"):
+        updates.pop("theme")
     if "phone" in updates and updates["phone"]:
         updates["phone"] = normalize_phone(updates["phone"])
         if updates["phone"] != user.get("phone"):
@@ -622,6 +643,23 @@ async def update_me(body: ProfileUpdateIn, authorization: Optional[str] = Header
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
     updated = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
     return updated
+
+
+@api_router.delete("/users/me")
+async def delete_me(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    uid = user["user_id"]
+    # Cascade delete user content
+    await db.jobs.delete_many({"poster_id": uid})
+    await db.bids.delete_many({"worker_id": uid})
+    await db.listings.delete_many({"seller_id": uid})
+    await db.messages.delete_many({"sender_id": uid})
+    await db.reviews.delete_many({"$or": [{"author_id": uid}, {"target_user_id": uid}]})
+    await db.threads.delete_many({"participants": uid})
+    await db.notifications.delete_many({"user_id": uid})
+    await db.payments.delete_many({"$or": [{"payer_id": uid}, {"payee_id": uid}]})
+    await db.users.delete_one({"user_id": uid})
+    return {"deleted": True}
 
 
 @api_router.post("/users/me/verify-phone")

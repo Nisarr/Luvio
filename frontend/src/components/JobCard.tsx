@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing, typography, shadows, categoryIcons } from '../theme/tokens';
 import { formatDistanceToNow } from 'date-fns';
+import { useCurrency } from '../hooks/useCurrency';
+import { formatMoney } from '../utils/currency';
 
 export type Job = {
   job_id: string;
@@ -23,8 +25,11 @@ export type Job = {
 
 export function JobCard({ job, onPress, testID }: { job: Job; onPress?: () => void; testID?: string }) {
   const icon = categoryIcons[job.category] || 'grid-outline';
-  const currency = job.currency || 'USD';
-  const currencySymbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency + ' ';
+  const { format, currency } = useCurrency();
+  // Prefer viewer's preferred currency; falls back to job's declared currency
+  const priceLabel = job.currency && job.currency !== currency.code
+    ? formatMoney(job.budget, job.currency)
+    : format(job.budget);
   let time = '';
   try { time = job.created_at ? formatDistanceToNow(new Date(job.created_at), { addSuffix: true }) : ''; } catch {}
 
@@ -49,7 +54,7 @@ export function JobCard({ job, onPress, testID }: { job: Job; onPress?: () => vo
           </View>
         </View>
         <View style={styles.priceCol}>
-          <Text style={styles.price}>{currencySymbol}{Math.round(job.budget)}</Text>
+          <Text style={styles.price}>{priceLabel}</Text>
           {job.bid_count != null && (
             <View style={styles.bidPill}>
               <Ionicons name="pricetags-outline" size={11} color={colors.onBrandTertiary} />
