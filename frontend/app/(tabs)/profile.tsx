@@ -307,6 +307,27 @@ export default function Profile() {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.muted} />
               </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/wallet' as any)} testID="profile-wallet">
+                <View style={styles.activityIcon}><Ionicons name="wallet-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>Wallet & earnings</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/premium' as any)} testID="profile-premium">
+                <View style={[styles.activityIcon, { backgroundColor: '#FFEAB3' }]}>
+                  <Ionicons name="star" size={16} color="#C69C1F" />
+                </View>
+                <Text style={styles.activityText}>
+                  {user.is_premium ? 'Luvio Premium ✨' : 'Upgrade to Premium'}
+                </Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+              <Pressable style={styles.activityRow} onPress={() => router.push('/business' as any)} testID="profile-business">
+                <View style={styles.activityIcon}><Ionicons name="business-outline" size={18} color={colors.onBrandTertiary} /></View>
+                <Text style={styles.activityText}>
+                  {user.is_business ? 'Business Account' : 'Business account'}
+                </Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
               <Pressable style={styles.activityRow} onPress={() => router.push('/about' as any)} testID="profile-about">
                 <View style={styles.activityIcon}><Ionicons name="information-circle-outline" size={18} color={colors.onBrandTertiary} /></View>
                 <Text style={styles.activityText}>{t('about.title')}</Text>

@@ -21,12 +21,14 @@ export type Job = {
   status?: string;
   poster_name?: string;
   created_at?: string;
+  is_featured?: boolean;
+  poster_is_premium?: boolean;
+  poster_is_business?: boolean;
 };
 
 export function JobCard({ job, onPress, testID }: { job: Job; onPress?: () => void; testID?: string }) {
   const icon = categoryIcons[job.category] || 'grid-outline';
   const { format, currency } = useCurrency();
-  // Prefer viewer's preferred currency; falls back to job's declared currency
   const priceLabel = job.currency && job.currency !== currency.code
     ? formatMoney(job.budget, job.currency)
     : format(job.budget);
@@ -35,12 +37,32 @@ export function JobCard({ job, onPress, testID }: { job: Job; onPress?: () => vo
 
   return (
     <Pressable onPress={onPress} testID={testID} style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]}>
+      {job.is_featured ? (
+        <View style={styles.featuredRibbon}>
+          <Ionicons name="star" size={11} color="#fff" />
+          <Text style={styles.featuredRibbonText}>FEATURED</Text>
+        </View>
+      ) : null}
       <View style={styles.row}>
         <View style={styles.iconWrap}>
           <Ionicons name={icon as any} size={22} color={colors.onBrandTertiary} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title} numberOfLines={2}>{job.title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <Text style={styles.title} numberOfLines={2}>{job.title}</Text>
+            {job.poster_is_premium ? (
+              <View style={styles.premBadge}>
+                <Ionicons name="star" size={9} color="#fff" />
+                <Text style={styles.premBadgeText}>PREM</Text>
+              </View>
+            ) : null}
+            {job.poster_is_business ? (
+              <View style={[styles.premBadge, { backgroundColor: colors.brandPrimary }]}>
+                <Ionicons name="business" size={9} color="#fff" />
+                <Text style={styles.premBadgeText}>BIZ</Text>
+              </View>
+            ) : null}
+          </View>
           <View style={styles.metaRow}>
             <Ionicons name="location-outline" size={14} color={colors.muted} />
             <Text style={styles.meta} numberOfLines={1}>
@@ -113,4 +135,21 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     fontWeight: typography.weight.semi,
   },
+  featuredRibbon: {
+    position: 'absolute', top: -1, right: -1,
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    backgroundColor: '#C69C1F',
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderTopRightRadius: radius.md,
+    borderBottomLeftRadius: radius.md,
+    zIndex: 2,
+  },
+  featuredRibbonText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  premBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 2,
+    backgroundColor: '#C69C1F',
+    paddingHorizontal: 5, paddingVertical: 1,
+    borderRadius: 6,
+  },
+  premBadgeText: { color: '#fff', fontSize: 8, fontWeight: '800', letterSpacing: 0.5 },
 });

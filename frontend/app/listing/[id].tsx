@@ -87,6 +87,31 @@ export default function ListingDetail() {
     } catch (e: any) { Alert.alert('Error', e.message); }
   };
 
+  const featureListing = () => {
+    Alert.alert(
+      'Boost this listing',
+      'Get more views. Choose duration:',
+      [
+        { text: '24 hours · $2.99', onPress: () => doFeature(24) },
+        { text: '7 days · $9.99', onPress: () => doFeature(168) },
+        { text: '30 days · $24.99', onPress: () => doFeature(720) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  };
+
+  const doFeature = async (hours: number) => {
+    try {
+      await apiFetch(`/listings/${id}/feature`, {
+        method: 'POST',
+        token: token || undefined,
+        body: { hours },
+      });
+      Alert.alert('Boosted!', 'Your listing is now featured. Note: test mode, no charge.');
+      await load();
+    } catch (e: any) { Alert.alert('Boost failed', e.message); }
+  };
+
   const photos: string[] = listing.photos || [];
 
   return (
@@ -205,6 +230,19 @@ export default function ListingDetail() {
       </ScrollView>
 
       <SafeAreaView edges={['bottom']} style={styles.footer}>
+        {isSeller && listing.status === 'active' ? (
+          <Pressable
+            style={styles.featureBanner}
+            onPress={featureListing}
+            disabled={!!listing.is_featured}
+            testID="listing-feature-btn"
+          >
+            <Ionicons name="star" size={16} color="#fff" />
+            <Text style={styles.featureBannerText}>
+              {listing.is_featured ? '⭐ Featured' : 'Boost this listing — from $2.99'}
+            </Text>
+          </Pressable>
+        ) : null}
         {isSeller ? (
           <View style={{ flexDirection: 'row', gap: spacing.sm }}>
             {listing.status === 'active' && (
@@ -337,6 +375,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm,
   },
   footerHint: { textAlign: 'center', color: colors.muted, paddingVertical: spacing.md },
+  featureBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: spacing.md, paddingVertical: 10,
+    borderRadius: radius.pill,
+    backgroundColor: '#C69C1F',
+    marginBottom: spacing.sm, alignSelf: 'stretch', justifyContent: 'center',
+  },
+  featureBannerText: { color: '#fff', fontWeight: '800', fontSize: typography.size.sm },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: colors.surface,

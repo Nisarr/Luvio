@@ -1,0 +1,43 @@
+{
+  "summary": "Iter-5 Luvio Monetization batch verified (backend 18/18 pytest PASS after 1 bug fix; frontend all 4 target screens rendering with testIDs). BACKEND: subscriptions/plans catalog returns premium (basic 4.99/pro 9.99/yearly 49.99) + business (starter 29/growth 49/enterprise 99) + commission_by_country (IT=0.08, BD=0.10) + default 0.10 + featured job/listing price tables. POST /subscriptions/premium and /business activate with correct fields (is_premium, premium_tier, premium_until, is_business, business_tier, account_type='business'). Invalid tier → 400. POST /jobs/{id}/feature: only poster (403 otherwise); hours must be 24/168/720 (400 otherwise); sets featured_until + featured_boost_amount and inserts into platform_revenue. Same for /listings/{id}/feature (seller-only). Commission math verified via cash-paid flow: IT budget=100 → platform_fee=8, worker_amount=92; BD budget=200 → 20/180; no country → default 10% (5/45). GET /jobs sort order (featured > premium > normal) VERIFIED after fixing a tz-aware/naive comparison crash (see rca_of_issue). is_featured/poster_is_premium/poster_is_business flags exposed on /jobs; seller_is_premium/seller_is_business on /listings. Cash-paid path credits worker wallet correctly: user A posts job budget=100, hires B, marks-cash → B's wallet.balances.USD=90, total_earned=90, transaction present. Fresh user wallet returns {}/0/[]. Withdraw: rejects with 400 'Insufficient balance' when amount>balance, rejects amount=0, succeeds when balance sufficient and deducts. Escrow release: 400 when payment_status not 'held'; 403 when non-poster. FRONTEND (mobile 390x844): /wallet renders dark Total earned hero card, $0.00, Withdraw + Go Premium action buttons, Total spent/Transactions stat row, empty 'No transactions yet' state — screenshot confirmed. /premium renders star hero, perk list, 3 plans (basic/pro/yearly) with SAVE 17% badge on yearly. /business renders green hero, 6 perks, 3 tiers with MOST POPULAR ★ on Growth. Profile shows profile-wallet + profile-premium (renders as 'Luvio Premium ✨' when is_premium=true) + profile-business activity rows. JobCard has FEATURED ribbon + PREM/BIZ pills implemented. Job detail has job-feature-btn (poster-only, status=open) and job-release-funds (poster + payment_status=held). Listing detail has listing-feature-btn (seller-only, status=active). No red screens; only pre-existing benign RN-Web shadow*/pointerEvents deprecation warnings.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "react-native-web (global)", "issue": "Pre-existing warnings: '\"shadow*\" style props deprecated. Use \"boxShadow\".' and 'props.pointerEvents deprecated. Use style.pointerEvents'. Non-blocking; unchanged since iter 2/3."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter5_monetization.py",
+    "/app/test_reports/pytest/pytest_results_iter5.xml"
+  ],
+  "action_items": [
+    "None blocking. If desired, migrate remaining shadow* → boxShadow style props to silence RN-Web console warnings (LOW; unchanged from prior iters)."
+  ],
+  "critical_code_review_comments": [
+    "server.py list_jobs (line 807-816): FIXED — was comparing offset-naive premium_until from Mongo with offset-aware now_utc(), producing 500 on GET /jobs whenever any premium poster's premium_until was in the DB. Added `if pu.tzinfo is None: pu = pu.replace(tzinfo=timezone.utc)` guard, matching the pattern already used for featured_until. Same tz-safety fix applied to list_listings seller_is_premium check (line ~1642). Backend was restarted; sort order now returns featured > premium > normal correctly.",
+    "server.py /wallet/withdraw (line 1510): correctly rejects amount<=0 (400) and amount>balance (400 'Insufficient balance (X USD)'), then deducts via $inc and inserts a pending withdrawal record. Mock — highlighted as such.",
+    "server.py /pay/mark-cash (line 1271): correctly computes commission from poster's country_code, credits worker wallet via $inc, records platform_revenue via payments doc with status='cash_paid'. Notifies worker.",
+    "server.py /pay/release (line 1318): correctly gated on poster + payment_status='held'. Credits worker wallet from the payment's stored worker_amount.",
+    "server.py /jobs/{id}/feature and /listings/{id}/feature: correctly gated on poster/seller and validate hours ∈ {24,168,720}. Both insert into platform_revenue for audit."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter5_monetization.py (new — 18 tests, all PASS)",
+    "/app/backend/server.py (2 tz-aware fixes in list_jobs + list_listings premium_until comparison)",
+    "/app/test_reports/iteration_5.json (this report)"
+  ],
+  "success_rate": {
+    "backend": "100% (18/18 iter-5 monetization tests) + prior 26/26 still valid",
+    "frontend": "100% for the 8 target screens/testIDs listed in the review"
+  },
+  "seed_data_creation": "Pytest signup fixture created many iter5_*@example.com users (each test creates 1-3 fresh accounts) plus TEST_iter5_job_* jobs, TEST_iter5_list_* listings, associated bids/hires/cash payments, and one withdrawal record for the successful withdraw test. UI signup created iter5ui_*@example.com with an active premium 'basic' subscription (activated via POST /subscriptions/premium).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend URL: https://nearby-work-17.preview.emergentagent.com. Storage key for auth token on web is 'localtasker_token' in localStorage (per /app/frontend/src/api/storage.ts). To skip the 2-step signup wizard in UI tests, POST /api/auth/signup via page.request, then evaluate `localStorage.setItem('localtasker_token', <token>)` before navigating to protected routes like /wallet, /premium, /business. All monetization endpoints validated in /app/backend/tests/test_iter5_monetization.py — reuse those patterns. Subscription activation is in test-mode (no Stripe charge) by design; withdrawal is mock (creates pending withdrawal record, no real bank transfer) — this is documented and intentional for launch.",
+  "rca_of_issue": "BUG (fixed): GET /api/jobs returned 500 when the poster list contained any user with premium_until stored. Root cause: MongoDB returns datetimes as offset-naive; server.py list_jobs (line 808) compared `p['premium_until'] > now_utc()` where now_utc() is offset-aware → TypeError: can't compare offset-naive and offset-aware datetimes. Same latent bug in list_listings seller_is_premium check. Fix: cast premium_until to UTC-aware via `if pu.tzinfo is None: pu = pu.replace(tzinfo=timezone.utc)` before comparison — same pattern already used for featured_until 5 lines below. After fix + backend restart, the sort-order test passes and returns featured > premium > normal ordering."
+}

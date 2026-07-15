@@ -52,6 +52,40 @@ stripe_checkout: Optional[StripeCheckout] = None
 if STRIPE_API_KEY:
     stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
 
+# ---------- Revenue / Monetization config ----------
+# Commission % taken from each completed job payment. Configurable per country (ISO-2).
+JOB_COMMISSION_BY_COUNTRY: Dict[str, float] = {
+    "IT": 0.08, "DE": 0.08, "FR": 0.08, "ES": 0.08, "PT": 0.08, "NL": 0.08, "BE": 0.08, "IE": 0.08, "GR": 0.08, "AT": 0.08, "CH": 0.08,
+    "GB": 0.08, "US": 0.08, "CA": 0.08, "AU": 0.08,
+    "BD": 0.10, "IN": 0.10, "PK": 0.10, "LK": 0.10, "NP": 0.10,
+    "ID": 0.10, "MY": 0.10, "PH": 0.10, "VN": 0.10,
+    "SA": 0.10, "AE": 0.10, "EG": 0.10, "TR": 0.10,
+    "BR": 0.10, "MX": 0.10, "AR": 0.10, "ZA": 0.10, "NG": 0.10,
+}
+DEFAULT_COMMISSION = 0.10  # 10%
+
+# Featured-post pricing (in USD, converted client-side). Duration → price.
+FEATURED_JOB_PRICES = {24: 4.99, 168: 14.99, 720: 39.99}       # 1d / 7d / 30d
+FEATURED_LISTING_PRICES = {24: 2.99, 168: 9.99, 720: 24.99}
+
+# Premium / Business subscriptions (monthly USD).
+PREMIUM_TIERS = {
+    "basic":   {"price": 4.99,  "label": "Luvio Premium",         "months": 1},
+    "pro":     {"price": 9.99,  "label": "Luvio Premium Pro",     "months": 1},
+    "yearly":  {"price": 49.99, "label": "Luvio Premium (Yearly)","months": 12},
+}
+BUSINESS_TIERS = {
+    "starter":    {"price": 29.0, "label": "Business Starter", "months": 1, "max_jobs": 10},
+    "growth":     {"price": 49.0, "label": "Business Growth",  "months": 1, "max_jobs": 50},
+    "enterprise": {"price": 99.0, "label": "Business Pro",     "months": 1, "max_jobs": None},
+}
+
+
+def commission_rate_for(country_code: Optional[str]) -> float:
+    if not country_code:
+        return DEFAULT_COMMISSION
+    return JOB_COMMISSION_BY_COUNTRY.get(country_code.upper(), DEFAULT_COMMISSION)
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
@@ -756,6 +790,32 @@ async def list_jobs(
             {"description": {"$regex": q, "$options": "i"}},
         ]
     jobs = await db.jobs.find(query, {"_id": 0, "photos": 0}).sort("created_at", -1).to_list(200)
+
+    # Fetch premium status for posters in one query (avoid N+1)
+    poster_ids = list({j["poster_id"] for j in jobs if j.get("poster_id")})
+    posters_map: Dict[str, Any] = {}
+    if poster_ids:
+        premium_users = await db.users.find(
+            {"user_id": {"$in": poster_ids}},
+            {"_id": 0, "user_id": 1, "is_premium": 1, "is_business": 1, "premium_until": 1, "business_verified": 1},
+        ).to_list(None)
+        posters_map = {u["user_id"]: u for u in premium_users}
+
+    now = now_utc()
+    for j in jobs:
+        p = posters_map.get(j.get("poster_id", ""), {})
+        pu = p.get("premium_until")
+        if pu and pu.tzinfo is None:
+            pu = pu.replace(tzinfo=timezone.utc)
+        j["poster_is_premium"] = bool(
+            p.get("is_premium") and (not pu or pu > now)
+        )
+        j["poster_is_business"] = bool(p.get("is_business"))
+        fu = j.get("featured_until")
+        if fu and fu.tzinfo is None:
+            fu = fu.replace(tzinfo=timezone.utc)
+        j["is_featured"] = bool(fu and fu > now)
+
     # attach distance
     if lat is not None and lng is not None:
         for j in jobs:
@@ -766,7 +826,19 @@ async def list_jobs(
         # radius filter (drop items outside radius; keep unknown-distance items)
         if radius_km is not None:
             jobs = [j for j in jobs if j.get("distance_km") is None or j["distance_km"] <= radius_km]
-        jobs.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
+        # Sort: featured first, then by distance
+        jobs.sort(key=lambda x: (
+            not x.get("is_featured", False),
+            not x.get("poster_is_premium", False),
+            x["distance_km"] is None,
+            x.get("distance_km") or 0,
+        ))
+    else:
+        jobs.sort(key=lambda x: (
+            not x.get("is_featured", False),
+            not x.get("poster_is_premium", False),
+            -(x.get("created_at").timestamp() if x.get("created_at") else 0),
+        ))
     # batch bid counts (avoid N+1)
     job_ids = [j["job_id"] for j in jobs]
     if job_ids:
@@ -1133,6 +1205,11 @@ async def start_checkout(job_id: str, request: Request, authorization: Optional[
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Stripe error: {e}")
 
+    poster = await db.users.find_one({"user_id": job["poster_id"]}, {"_id": 0, "country_code": 1})
+    commission = commission_rate_for((poster or {}).get("country_code"))
+    platform_fee = round(amount * commission, 2)
+    worker_amount = round(amount - platform_fee, 2)
+
     await db.jobs.update_one(
         {"job_id": job_id},
         {"$set": {"stripe_session_id": session.session_id, "payment_status": "pending"}},
@@ -1140,14 +1217,21 @@ async def start_checkout(job_id: str, request: Request, authorization: Optional[
     await db.payments.insert_one({
         "payment_id": gen_id("pay"),
         "job_id": job_id,
+        "payer_id": user["user_id"],
+        "payee_id": job.get("hired_worker_id"),
         "session_id": session.session_id,
         "amount": amount,
         "currency": currency,
-        "status": "pending",
+        "platform_fee": platform_fee,
+        "worker_amount": worker_amount,
+        "commission_rate": commission,
+        "status": "pending",  # pending -> held -> released
         "method": "online",
         "created_at": now_utc(),
     })
-    return {"checkout_url": session.url, "session_id": session.session_id}
+    return {"checkout_url": session.url, "session_id": session.session_id,
+            "platform_fee": platform_fee, "worker_amount": worker_amount,
+            "commission_rate": commission}
 
 
 @api_router.get("/jobs/{job_id}/pay/status")
@@ -1167,16 +1251,16 @@ async def payment_status_check(job_id: str, authorization: Optional[str] = Heade
             if payment_status == "paid":
                 await db.jobs.update_one(
                     {"job_id": job_id},
-                    {"$set": {"payment_status": "paid", "paid_at": now_utc()}},
+                    {"$set": {"payment_status": "held", "paid_at": now_utc()}},
                 )
                 await db.payments.update_one(
                     {"session_id": sid},
-                    {"$set": {"status": "paid", "paid_at": now_utc()}},
+                    {"$set": {"status": "held", "paid_at": now_utc()}},
                 )
-                job["payment_status"] = "paid"
+                job["payment_status"] = "held"
                 if job.get("hired_worker_id"):
                     await notify(job["hired_worker_id"], "paid",
-                                 f"Payment received for '{job['title']}'",
+                                 f"Payment received & held in escrow for '{job['title']}'",
                                  {"job_id": job_id})
         except Exception:
             pass
@@ -1195,15 +1279,262 @@ async def mark_cash(job_id: str, authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=404, detail="Job not found")
     if job["poster_id"] != user["user_id"]:
         raise HTTPException(status_code=403, detail="Only poster can confirm cash")
+
+    # Cash also incurs commission recorded for reporting (not deducted since transfer is user-to-user)
+    poster = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "country_code": 1})
+    commission = commission_rate_for((poster or {}).get("country_code"))
+    platform_fee = round(job["budget"] * commission, 2)
+    worker_amount = round(job["budget"] - platform_fee, 2)
+
     await db.jobs.update_one(
         {"job_id": job_id},
         {"$set": {"payment_method": "cash", "payment_status": "cash_paid", "paid_at": now_utc()}},
     )
+    await db.payments.insert_one({
+        "payment_id": gen_id("pay"),
+        "job_id": job_id,
+        "payer_id": user["user_id"],
+        "payee_id": job.get("hired_worker_id"),
+        "amount": job["budget"],
+        "currency": job.get("currency", "USD"),
+        "platform_fee": platform_fee,
+        "worker_amount": worker_amount,
+        "commission_rate": commission,
+        "status": "cash_paid",
+        "method": "cash",
+        "created_at": now_utc(),
+        "paid_at": now_utc(),
+    })
+    # Credit worker wallet (mock — real payouts require Stripe Connect)
     if job.get("hired_worker_id"):
+        await db.wallets.update_one(
+            {"user_id": job["hired_worker_id"]},
+            {"$inc": {f"balances.{job.get('currency', 'USD')}": worker_amount, "total_earned": worker_amount}},
+            upsert=True,
+        )
         await notify(job["hired_worker_id"], "paid",
                      f"Cash payment confirmed for '{job['title']}'",
                      {"job_id": job_id})
+    return {"ok": True, "platform_fee": platform_fee, "worker_amount": worker_amount}
+
+
+@api_router.post("/jobs/{job_id}/pay/release")
+async def release_escrow(job_id: str, authorization: Optional[str] = Header(None)):
+    """Customer releases the held funds to the worker after confirming the job is complete."""
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only poster can release funds")
+    if job.get("payment_status") not in ("held",):
+        raise HTTPException(status_code=400, detail="Payment is not in escrow")
+    pay = await db.payments.find_one({"job_id": job_id, "status": "held"}, {"_id": 0})
+    await db.jobs.update_one(
+        {"job_id": job_id},
+        {"$set": {"payment_status": "released", "released_at": now_utc()}},
+    )
+    await db.payments.update_one(
+        {"job_id": job_id, "status": "held"},
+        {"$set": {"status": "released", "released_at": now_utc()}},
+    )
+    # Credit worker wallet (in real Stripe Connect this would be a Transfer to their connected acct)
+    if pay and job.get("hired_worker_id"):
+        cur = pay.get("currency", "USD")
+        await db.wallets.update_one(
+            {"user_id": job["hired_worker_id"]},
+            {"$inc": {f"balances.{cur}": pay.get("worker_amount", 0), "total_earned": pay.get("worker_amount", 0)}},
+            upsert=True,
+        )
+        await notify(job["hired_worker_id"], "paid",
+                     f"Funds released for '{job['title']}'",
+                     {"job_id": job_id})
     return {"ok": True}
+
+
+# --------------------- Featured posts ---------------------
+class FeaturePostIn(BaseModel):
+    hours: int  # 24 | 168 | 720
+
+
+@api_router.post("/jobs/{job_id}/feature")
+async def feature_job(job_id: str, body: FeaturePostIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["poster_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only poster can feature this job")
+    price = FEATURED_JOB_PRICES.get(body.hours)
+    if not price:
+        raise HTTPException(status_code=400, detail="Invalid duration. Use 24, 168, or 720 hours.")
+    # In real prod, charge via Stripe before setting featured_until.
+    until = now_utc() + timedelta(hours=body.hours)
+    await db.jobs.update_one(
+        {"job_id": job_id},
+        {"$set": {"featured_until": until, "featured_boost_amount": price}},
+    )
+    # Record income for Luvio
+    await db.platform_revenue.insert_one({
+        "revenue_id": gen_id("rev"),
+        "source": "featured_job",
+        "job_id": job_id,
+        "user_id": user["user_id"],
+        "amount": price,
+        "currency": "USD",
+        "created_at": now_utc(),
+    })
+    return {"ok": True, "featured_until": until, "amount": price}
+
+
+@api_router.post("/listings/{listing_id}/feature")
+async def feature_listing(listing_id: str, body: FeaturePostIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    listing = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    if not listing:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    if listing["seller_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only seller can feature this listing")
+    price = FEATURED_LISTING_PRICES.get(body.hours)
+    if not price:
+        raise HTTPException(status_code=400, detail="Invalid duration. Use 24, 168, or 720 hours.")
+    until = now_utc() + timedelta(hours=body.hours)
+    await db.listings.update_one(
+        {"listing_id": listing_id},
+        {"$set": {"featured_until": until, "featured_boost_amount": price}},
+    )
+    await db.platform_revenue.insert_one({
+        "revenue_id": gen_id("rev"),
+        "source": "featured_listing",
+        "listing_id": listing_id,
+        "user_id": user["user_id"],
+        "amount": price,
+        "currency": "USD",
+        "created_at": now_utc(),
+    })
+    return {"ok": True, "featured_until": until, "amount": price}
+
+
+# --------------------- Premium & Business subscriptions ---------------------
+class SubscribeIn(BaseModel):
+    tier: str
+
+
+@api_router.get("/subscriptions/plans")
+async def subscription_plans():
+    return {
+        "premium": PREMIUM_TIERS,
+        "business": BUSINESS_TIERS,
+        "commission_by_country": JOB_COMMISSION_BY_COUNTRY,
+        "default_commission": DEFAULT_COMMISSION,
+        "featured_job_prices": FEATURED_JOB_PRICES,
+        "featured_listing_prices": FEATURED_LISTING_PRICES,
+    }
+
+
+@api_router.post("/subscriptions/premium")
+async def subscribe_premium(body: SubscribeIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    if body.tier not in PREMIUM_TIERS:
+        raise HTTPException(status_code=400, detail="Unknown tier")
+    tier = PREMIUM_TIERS[body.tier]
+    until = now_utc() + timedelta(days=tier["months"] * 30)
+    await db.users.update_one(
+        {"user_id": user["user_id"]},
+        {"$set": {"is_premium": True, "premium_tier": body.tier, "premium_until": until}},
+    )
+    await db.platform_revenue.insert_one({
+        "revenue_id": gen_id("rev"),
+        "source": "premium",
+        "user_id": user["user_id"],
+        "tier": body.tier,
+        "amount": tier["price"],
+        "currency": "USD",
+        "created_at": now_utc(),
+    })
+    return {"ok": True, "is_premium": True, "premium_tier": body.tier, "premium_until": until}
+
+
+@api_router.post("/subscriptions/business")
+async def subscribe_business(body: SubscribeIn, authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    if body.tier not in BUSINESS_TIERS:
+        raise HTTPException(status_code=400, detail="Unknown tier")
+    tier = BUSINESS_TIERS[body.tier]
+    until = now_utc() + timedelta(days=tier["months"] * 30)
+    await db.users.update_one(
+        {"user_id": user["user_id"]},
+        {"$set": {
+            "is_business": True,
+            "business_tier": body.tier,
+            "business_until": until,
+            "account_type": "business",
+        }},
+    )
+    await db.platform_revenue.insert_one({
+        "revenue_id": gen_id("rev"),
+        "source": "business",
+        "user_id": user["user_id"],
+        "tier": body.tier,
+        "amount": tier["price"],
+        "currency": "USD",
+        "created_at": now_utc(),
+    })
+    return {"ok": True, "is_business": True, "business_tier": body.tier, "business_until": until}
+
+
+# --------------------- Wallet ---------------------
+@api_router.get("/wallet")
+async def get_wallet(authorization: Optional[str] = Header(None)):
+    user = await require_user(authorization)
+    uid = user["user_id"]
+    wallet = await db.wallets.find_one({"user_id": uid}, {"_id": 0}) or {
+        "user_id": uid,
+        "balances": {},
+        "total_earned": 0,
+    }
+    # Recent transactions (both as payer and payee)
+    txns = await db.payments.find(
+        {"$or": [{"payer_id": uid}, {"payee_id": uid}]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(50)
+    total_spent = sum(
+        (t.get("amount") or 0) for t in txns if t.get("payer_id") == uid
+    )
+    return {
+        "user_id": uid,
+        "balances": wallet.get("balances", {}),
+        "total_earned": wallet.get("total_earned", 0),
+        "total_spent": total_spent,
+        "transactions": txns,
+    }
+
+
+@api_router.post("/wallet/withdraw")
+async def request_withdrawal(body: Dict[str, Any], authorization: Optional[str] = Header(None)):
+    """Mock withdrawal: creates a pending request. Real payouts require Stripe Connect + KYC."""
+    user = await require_user(authorization)
+    amount = float(body.get("amount", 0) or 0)
+    currency = str(body.get("currency", "USD")).upper()
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be positive")
+    wallet = await db.wallets.find_one({"user_id": user["user_id"]}, {"_id": 0}) or {}
+    avail = float(wallet.get("balances", {}).get(currency, 0) or 0)
+    if amount > avail:
+        raise HTTPException(status_code=400, detail=f"Insufficient balance ({avail} {currency})")
+    await db.wallets.update_one(
+        {"user_id": user["user_id"]},
+        {"$inc": {f"balances.{currency}": -amount}},
+    )
+    await db.withdrawals.insert_one({
+        "withdrawal_id": gen_id("wd"),
+        "user_id": user["user_id"],
+        "amount": amount,
+        "currency": currency,
+        "status": "pending",
+        "created_at": now_utc(),
+    })
+    return {"ok": True, "message": "Withdrawal requested. Our team will contact you within 3 business days."}
 
 
 # --------------------- Notifications ---------------------
@@ -1296,6 +1627,30 @@ async def list_listings(
             {"description": {"$regex": q, "$options": "i"}},
         ]
     items = await db.listings.find(query, {"_id": 0, "photos": {"$slice": 1}}).sort("created_at", -1).to_list(200)
+
+    seller_ids = list({it["seller_id"] for it in items if it.get("seller_id")})
+    sellers_map: Dict[str, Any] = {}
+    if seller_ids:
+        prem_users = await db.users.find(
+            {"user_id": {"$in": seller_ids}},
+            {"_id": 0, "user_id": 1, "is_premium": 1, "is_business": 1, "premium_until": 1},
+        ).to_list(None)
+        sellers_map = {u["user_id"]: u for u in prem_users}
+    now = now_utc()
+    for it in items:
+        s = sellers_map.get(it.get("seller_id", ""), {})
+        su = s.get("premium_until")
+        if su and su.tzinfo is None:
+            su = su.replace(tzinfo=timezone.utc)
+        it["seller_is_premium"] = bool(
+            s.get("is_premium") and (not su or su > now)
+        )
+        it["seller_is_business"] = bool(s.get("is_business"))
+        fu = it.get("featured_until")
+        if fu and fu.tzinfo is None:
+            fu = fu.replace(tzinfo=timezone.utc)
+        it["is_featured"] = bool(fu and fu > now)
+
     if lat is not None and lng is not None:
         for it in items:
             if it.get("lat") is not None and it.get("lng") is not None:
@@ -1304,7 +1659,18 @@ async def list_listings(
                 it["distance_km"] = None
         if radius_km is not None:
             items = [it for it in items if it.get("distance_km") is None or it["distance_km"] <= radius_km]
-        items.sort(key=lambda x: (x["distance_km"] is None, x.get("distance_km") or 0))
+        items.sort(key=lambda x: (
+            not x.get("is_featured", False),
+            not x.get("seller_is_premium", False),
+            x["distance_km"] is None,
+            x.get("distance_km") or 0,
+        ))
+    else:
+        items.sort(key=lambda x: (
+            not x.get("is_featured", False),
+            not x.get("seller_is_premium", False),
+            -(x.get("created_at").timestamp() if x.get("created_at") else 0),
+        ))
     return items
 
 
@@ -1480,6 +1846,9 @@ async def startup():
     await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.payments.create_index("session_id")
+    await db.wallets.create_index("user_id", unique=True)
+    await db.withdrawals.create_index([("user_id", 1), ("created_at", -1)])
+    await db.platform_revenue.create_index([("source", 1), ("created_at", -1)])
     await db.listings.create_index("listing_id", unique=True)
     await db.listings.create_index([("created_at", -1)])
     await db.listings.create_index([("city", 1), ("category", 1)])

@@ -140,6 +140,54 @@ export default function JobDetail() {
     } catch (e: any) { Alert.alert('Error', e.message); }
   };
 
+  const releaseFunds = async () => {
+    if (!id) return;
+    Alert.alert(
+      'Release funds?',
+      'Confirm the job is complete and release the payment to the worker. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Release',
+          style: 'default',
+          onPress: async () => {
+            try {
+              await apiFetch(`/jobs/${id}/pay/release`, { method: 'POST', token: token || undefined });
+              Alert.alert('Released', 'Funds have been released to the worker.');
+              await load();
+            } catch (e: any) { Alert.alert('Error', e.message); }
+          },
+        },
+      ],
+    );
+  };
+
+  const featureJob = async () => {
+    if (!id) return;
+    Alert.alert(
+      'Feature this job',
+      'Boost visibility so more people see it. Choose duration:',
+      [
+        { text: '24 hours · $4.99', onPress: () => doFeature(24) },
+        { text: '7 days · $14.99', onPress: () => doFeature(168) },
+        { text: '30 days · $39.99', onPress: () => doFeature(720) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  };
+
+  const doFeature = async (hours: number) => {
+    try {
+      await apiFetch(`/jobs/${id}/feature`, {
+        method: 'POST',
+        token: token || undefined,
+        body: { hours },
+      });
+      Alert.alert('Featured!', 'Your job is now boosted. Note: In test mode, no charge was applied.');
+      await load();
+    } catch (e: any) { Alert.alert('Feature failed', e.message); }
+  };
+
   const openChat = async (otherUserId: string) => {
     if (!id || !otherUserId) return;
     try {
@@ -218,14 +266,47 @@ export default function JobDetail() {
             </View>
           ) : null}
 
-          {job.payment_status === 'paid' || job.payment_status === 'cash_paid' ? (
+          {job.payment_status === 'paid' || job.payment_status === 'cash_paid' || job.payment_status === 'held' || job.payment_status === 'released' ? (
             <View style={styles.paidBadge}>
               <Ionicons name="checkmark-circle" size={14} color={colors.success} />
               <Text style={styles.paidBadgeText}>
-                {job.payment_status === 'paid' ? 'Payment received (online)' : 'Cash payment confirmed'}
+                {job.payment_status === 'held'
+                  ? '🛡️ Payment held in escrow'
+                  : job.payment_status === 'released'
+                    ? '✅ Funds released to worker'
+                    : job.payment_status === 'cash_paid'
+                      ? 'Cash payment confirmed'
+                      : 'Payment received (online)'}
               </Text>
             </View>
           ) : null}
+
+          {isPoster && job.status === 'open' && (
+            <Pressable
+              style={styles.featureBanner}
+              onPress={() => featureJob()}
+              testID="job-feature-btn"
+              disabled={!!job.is_featured}
+            >
+              <Ionicons name="star" size={18} color="#fff" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.featureBannerTitle}>
+                  {job.is_featured ? '⭐ Featured until ' + new Date(job.featured_until).toLocaleDateString() : 'Feature this job'}
+                </Text>
+                <Text style={styles.featureBannerSub}>
+                  {job.is_featured ? 'Appearing at the top of results' : 'Boost visibility — from $4.99'}
+                </Text>
+              </View>
+              {!job.is_featured && <Ionicons name="chevron-forward" size={18} color="#fff" />}
+            </Pressable>
+          )}
+
+          {isPoster && job.payment_status === 'held' && (
+            <Pressable style={styles.releaseBtn} onPress={releaseFunds} testID="job-release-funds">
+              <Ionicons name="lock-open" size={16} color="#fff" />
+              <Text style={styles.releaseBtnText}>Release funds to worker</Text>
+            </Pressable>
+          )}
 
           <Text style={styles.sectionLabel}>{t('post.description')}</Text>
           <Text style={styles.description}>{job.description}</Text>
@@ -480,6 +561,21 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   directionsText: { color: colors.onBrandPrimary, fontWeight: '700', fontSize: typography.size.sm },
+  featureBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    padding: spacing.md, borderRadius: radius.md,
+    backgroundColor: '#C69C1F',
+    marginTop: spacing.md, marginBottom: spacing.sm,
+  },
+  featureBannerTitle: { color: '#fff', fontWeight: '800', fontSize: typography.size.base },
+  featureBannerSub: { color: 'rgba(255,255,255,0.85)', fontSize: 12, marginTop: 2 },
+  releaseBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.success,
+    paddingVertical: 12, borderRadius: radius.pill,
+    marginTop: spacing.sm,
+  },
+  releaseBtnText: { color: '#fff', fontWeight: '800', fontSize: typography.size.base },
   sectionLabel: { fontSize: typography.size.sm, fontWeight: '600', color: colors.muted, marginTop: spacing.sm, marginBottom: 6 },
   description: { color: colors.onSurfaceSecondary, fontSize: typography.size.base, lineHeight: 22 },
   jobPhoto: { width: 140, height: 100, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary, marginBottom: spacing.sm },
