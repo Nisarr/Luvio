@@ -112,20 +112,24 @@ export default function Index() {
               </Pressable>
             </View>
             <View style={styles.storeBadges}>
-              <Pressable style={styles.storeBtn} onPress={() => openStore('ios')} testID="store-ios">
-                <Ionicons name="logo-apple" size={22} color="#fff" />
-                <View>
-                  <Text style={styles.storeBtnSmall}>Download on the</Text>
-                  <Text style={styles.storeBtnBig}>App Store</Text>
-                </View>
-              </Pressable>
-              <Pressable style={styles.storeBtn} onPress={() => openStore('android')} testID="store-android">
-                <Ionicons name="logo-google-playstore" size={20} color="#fff" />
-                <View>
-                  <Text style={styles.storeBtnSmall}>Get it on</Text>
-                  <Text style={styles.storeBtnBig}>Google Play</Text>
-                </View>
-              </Pressable>
+              {Platform.OS === 'web' ? (
+                <>
+                  <Pressable style={styles.storeBtn} onPress={() => openStore('ios')} testID="store-ios">
+                    <Ionicons name="logo-apple" size={22} color="#fff" />
+                    <View>
+                      <Text style={styles.storeBtnSmall}>Download on the</Text>
+                      <Text style={styles.storeBtnBig}>App Store</Text>
+                    </View>
+                  </Pressable>
+                  <Pressable style={styles.storeBtn} onPress={() => openStore('android')} testID="store-android">
+                    <Ionicons name="logo-google-playstore" size={20} color="#fff" />
+                    <View>
+                      <Text style={styles.storeBtnSmall}>Get it on</Text>
+                      <Text style={styles.storeBtnBig}>Google Play</Text>
+                    </View>
+                  </Pressable>
+                </>
+              ) : null}
             </View>
           </View>
           <View style={[styles.heroArt, isDesktop && { flex: 1 }]}>

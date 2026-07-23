@@ -40,6 +40,7 @@ type AuthState = {
   signup: (data: SignupPayload) => Promise<void>;
   login: (identifier: string, password: string) => Promise<void>;
   loginGoogle: () => Promise<void>;
+  loginApple: (payload: { identity_token: string; full_name?: string; email?: string }) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
   setUser: (u: User | null) => void;
@@ -115,6 +116,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(data.token); setUser(data.user);
   };
 
+  const loginApple = async (payload: { identity_token: string; full_name?: string; email?: string }) => {
+    const data = await apiFetch<{ token: string; user: User }>('/auth/apple', {
+      method: 'POST', body: payload,
+    });
+    await saveToken(data.token);
+    setToken(data.token); setUser(data.user);
+  };
+
   const logout = async () => {
     try { if (token) await apiFetch('/auth/logout', { method: 'POST', token }); } catch {}
     await clearToken();
@@ -130,7 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ user, token, loading, signup, login, loginGoogle, logout, refreshMe, setUser }}>
+    <AuthCtx.Provider value={{ user, token, loading, signup, login, loginGoogle, loginApple, logout, refreshMe, setUser }}>
       {children}
     </AuthCtx.Provider>
   );

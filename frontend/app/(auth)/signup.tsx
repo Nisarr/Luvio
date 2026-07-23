@@ -6,6 +6,7 @@ import { Image } from 'expo-image';
 import * as Localization from 'expo-localization';
 import { useRouter } from 'expo-router';
 import { Button } from '@/src/components/Button';
+import { AppleSignInButton } from '@/src/components/AppleSignInButton';
 import { TextField } from '@/src/components/TextField';
 import { PhoneField } from '@/src/components/PhoneField';
 import { defaultCountry, Country } from '@/src/data/countries';
@@ -169,6 +170,7 @@ export default function Signup() {
               {error ? <Text style={styles.errorText} testID="signup-error">{error}</Text> : null}
               <View style={{ height: spacing.md }} />
               <Button testID="signup-continue-button" title="Send verification code" onPress={nextFromStep1} loading={loading} />
+              <AppleSignInButton />
             </>
           ) : (
             <>

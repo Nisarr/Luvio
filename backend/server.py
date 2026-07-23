@@ -622,6 +622,90 @@ async def google_session(body: GoogleSessionIn):
     return {"token": sess_tok, "user": user}
 
 
+# --------------------- Sign in with Apple ---------------------
+APPLE_AUDIENCES = [a.strip() for a in os.environ.get("APPLE_AUDIENCES", "").split(",") if a.strip()]
+_APPLE_JWKS_CACHE: Dict[str, Any] = {"fetched_at": None, "keys": None}
+
+
+async def _fetch_apple_keys():
+    now = now_utc()
+    if _APPLE_JWKS_CACHE["fetched_at"] and (now - _APPLE_JWKS_CACHE["fetched_at"]).total_seconds() < 3600:
+        return _APPLE_JWKS_CACHE["keys"]
+    async with httpx.AsyncClient(timeout=10) as hc:
+        r = await hc.get("https://appleid.apple.com/auth/keys")
+    r.raise_for_status()
+    keys = r.json().get("keys", [])
+    _APPLE_JWKS_CACHE.update({"fetched_at": now, "keys": keys})
+    return keys
+
+
+class AppleAuthIn(BaseModel):
+    identity_token: str
+    full_name: Optional[str] = None  # only on first sign-in
+    email: Optional[str] = None      # only on first sign-in
+
+
+@api_router.post("/auth/apple")
+async def apple_auth(body: AppleAuthIn):
+    """Verify Apple identity_token, upsert user by apple_sub, return session token."""
+    if not APPLE_AUDIENCES:
+        raise HTTPException(status_code=500, detail="Apple auth not configured")
+    try:
+        import jwt as pyjwt  # from pyjwt[crypto]
+        headers = pyjwt.get_unverified_header(body.identity_token)
+        kid = headers.get("kid")
+        keys = await _fetch_apple_keys()
+        jwk = next((k for k in keys if k.get("kid") == kid), None)
+        if not jwk:
+            raise HTTPException(status_code=401, detail="Unknown Apple key")
+        public_key = pyjwt.algorithms.RSAAlgorithm.from_jwk(jwk)
+        claims = pyjwt.decode(
+            body.identity_token,
+            key=public_key,
+            algorithms=["RS256"],
+            audience=APPLE_AUDIENCES,
+            issuer="https://appleid.apple.com",
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Invalid Apple token: {e}")
+
+    apple_sub = claims.get("sub")
+    if not apple_sub:
+        raise HTTPException(status_code=401, detail="Missing Apple sub")
+    apple_email = (claims.get("email") or body.email or "").lower() or None
+
+    user = await db.users.find_one({"apple_sub": apple_sub})
+    if not user and apple_email:
+        # Link by email if this Apple ID matches an existing account
+        user = await db.users.find_one({"email": apple_email})
+        if user:
+            await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"apple_sub": apple_sub}})
+            user["apple_sub"] = apple_sub
+
+    if not user:
+        # First-time sign-in — create account
+        uid = gen_id("user")
+        user = {
+            "user_id": uid,
+            "apple_sub": apple_sub,
+            "email": apple_email,
+            "name": (body.full_name or (apple_email.split("@")[0] if apple_email else "Luvio user")),
+            "password_hash": None,
+            "account_type": "both",
+            "phone_verified": False,
+            "email_verified": bool(claims.get("email_verified")),
+            "rating_avg": 0, "rating_count": 0, "completed_jobs": 0,
+            "created_at": now_utc(),
+        }
+        await db.users.insert_one(user)
+
+    token = create_jwt(user["user_id"])
+    user.pop("_id", None); user.pop("password_hash", None)
+    return {"token": token, "user": user}
+
+
 @api_router.get("/auth/me")
 async def me(user=None, authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)

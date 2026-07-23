@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { AuthProvider } from "@/src/context/AuthContext";
 import { I18nProvider } from "@/src/i18n";
+import { RootErrorBoundary } from "@/src/components/RootErrorBoundary";
 
 
 // Disable logbox errors etc so that users can see the app
@@ -37,12 +38,14 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <I18nProvider>
-          <AuthProvider>
-            <StatusBar style="dark" />
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FDFDFB' } }} />
-          </AuthProvider>
-        </I18nProvider>
+        <RootErrorBoundary>
+          <I18nProvider>
+            <AuthProvider>
+              <StatusBar style="dark" />
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FDFDFB' } }} />
+            </AuthProvider>
+          </I18nProvider>
+        </RootErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

@@ -6,6 +6,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Button } from '@/src/components/Button';
+import { AppleSignInButton } from '@/src/components/AppleSignInButton';
 import { TextField } from '@/src/components/TextField';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, spacing, typography } from '@/src/theme/tokens';
@@ -100,6 +101,7 @@ export default function Login() {
             loading={googleLoading}
             icon={<Ionicons name="logo-google" size={18} color={colors.onSurface} />}
           />
+          <AppleSignInButton />
 
           <Pressable style={styles.signupLink} onPress={() => router.push('/(auth)/signup')} testID="go-signup">
             <Text style={styles.signupText}>
