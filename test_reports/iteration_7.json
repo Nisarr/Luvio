@@ -1,0 +1,42 @@
+{
+  "summary": "Iter-7 Luvio launch-readiness E2E backend verification — 18/18 PASS (pytest_results_iter7.xml, 9.28s) covering all 11 requested flows. AUTH: OTP send returns dev_code (OTP_DEV_MODE on), verify sets verified_at, signup with pre-verified OTP → phone_verified=true, login works with email AND phone identifier, /auth/me returns {\"user\":{...}} with correct fields (no password_hash), wrong password → 401, duplicate email/phone → 400 with descriptive detail, password reset (OTP purpose=reset → /auth/password/reset) rotates password: old fails, new succeeds. PROFILE: PATCH /users/me normalizes username (lowercased/sanitized, 3–24 char guard = 400), uppercases country_code to 2 chars (BD, IT), uppercases currency to 3 chars (BDT, EUR), stores avatar_url as data:image/png;base64 URL; GET /users/{id} returns public profile + reviews[], excludes password_hash. JOBS: POST /jobs stores photos[], lat/lng, currency, budget correctly; GET /jobs supports category/city/lat+lng+radius_km filters; GET /jobs/{id} embeds bids[] + bid_count; POST /jobs/{id}/bids → creates bid + fires notify(kind='new_bid') to poster; POST /jobs/{id}/hire/{worker_id} sets status=assigned + hired_worker_id, marks that bid accepted + others declined; POST /jobs/{id}/complete → status=completed; POST /jobs/{id}/review only after completed. LISTINGS: POST /listings for both listing_type='sell' (price kept) and 'giveaway' (price forced to 0); GET /listings filter chips (all / listing_type=sell / listing_type=giveaway) return correctly partitioned sets; GET /listings/{id} works; PATCH status=sold works and returns updated doc; POST /reports with target_type='listing' inserts report with status='open'. CHAT: POST /threads/open (query params job_id + other_user_id) creates thread with sorted participants; POST /threads/{tid}/messages persists + broadcasts; GET /threads/{tid}/messages returns {thread, messages[]}; WEBSOCKET at /api/ws/chat/{tid}?token=... — both users connected, one sent JSON {text}, the other received {type:'message', data:{text,...}} within 8s and REST readback confirmed persistence. PAYMENTS: POST /jobs/{id}/pay/checkout returns valid https checkout_url + session_id + platform_fee + worker_amount (commission applied); GET /pay/status returns payment_status; /pay/mark-cash credits worker wallet net of commission (verified balance delta on GET /wallet, wallet.transactions contains the payment); /pay/release correctly rejected with 400 when payment_status!='held'. WALLET: GET /wallet returns {balances{},total_earned,total_spent,transactions[]}; POST /wallet/withdraw rejects amount=0 and amount>balance (both 400) and succeeds on valid partial withdraw with ok=true message. NOTIFICATIONS: GET /notifications returns {items,unread}; POST /notifications/read-all sets unread=0. MULTI-CURRENCY: signup + PATCH country_code=BD + currency=BDT persists, then job posted with currency=BDT stores correctly. GDPR: DELETE /users/me cascades — subsequent /auth/me → 401/404, /users/{uid} → 404, /jobs/{jid} → 404, /listings/{lid} → 404. HEALTH: GET / returns status=ok; OPTIONS preflight returns Access-Control-Allow-Origin=* (wildcard per intentional CORS_ORIGINS=* config). No functional bugs found. Two initial test-authoring issues (self-fixed): /auth/me is wrapped in {user:...} and notification field is 'kind' not 'type' — assertions corrected in test file, no product code changes. Documented security items SEC-001..SEC-005 (deferred by user) intentionally NOT reported as bugs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter7_launch_readiness.py",
+    "/app/test_reports/pytest/pytest_results_iter7.xml",
+    "Regression re-run: /app/backend/tests/test_iter5_monetization.py + test_iter6_apple_signin.py — 30/30 PASS (16.01s)"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py /auth/me (line 709): returns {\"user\": user} — main-agent should confirm the frontend unwraps `.user` from the response (login/signup return {token,user} directly; /auth/me is nested). Not a bug, just an asymmetry to document.",
+    "server.py /users/me DELETE (line 766): correctly cascades across jobs, bids, listings, messages, reviews, threads, notifications, payments. NOTE: does NOT delete `wallets`, `withdrawals`, `reports` (filed by user), `otps`, or `platform_revenue` records. For strict GDPR right-to-erasure the main agent should decide policy on wallets/withdrawals (financial records may need retention for tax) and reports (safety records typically retained). Flagging for launch-doc awareness, not as a bug.",
+    "server.py /wallet/withdraw (line 1597): correctly documented as MOCK — creates pending withdrawal record and deducts balance, but does not initiate a real Stripe Connect payout. This is intentional and documented in /app/LAUNCH_CHECKLIST.md.",
+    "server.py notify() writes documents with field name `kind` (not `type`); tests aligned. Frontend that renders notifications should read `.kind`.",
+    "server.py /pay/checkout (line 1255): correctly handles idempotency (returns {already:true} if already paid/cash_paid) and stores stripe_session_id + poster commission + worker_amount atomically before returning checkout_url. Good.",
+    "WebSocket at /api/ws/chat/{tid} (line 1215): correctly validates token via get_user_from_token + participant check, closes with 4401/4403 codes on auth failures. Broadcast persists via db.messages.insert_one BEFORE broadcasting — good ordering. Verified both send and receive round-trip work over wss:// in ~2s.",
+    "SEC-001 through SEC-005 (documented in /app/LAUNCH_CHECKLIST.md §3) intentionally NOT re-reported. User has explicitly deferred these; testing agent respects that decision."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter7_launch_readiness.py (new — 18 tests, 12 test classes, all PASS)",
+    "/app/test_reports/pytest/pytest_results_iter7.xml (JUnit output)",
+    "/app/test_reports/iteration_7.json (this report)"
+  ],
+  "success_rate": {
+    "backend": "100% (18/18 iter-7 launch-readiness) + 100% (30/30 iter-5+iter-6 regression re-verified)",
+    "frontend": "not tested this iteration (backend-only scope per review request)"
+  },
+  "seed_data_creation": "Pytest created ~12 fresh TEST_iter7 users (launch_cust_*, launch_work_*, reset_*, mc_*, gdpr_*, probe_*) via /auth/signup with dev-mode OTP verification, plus ~7 TEST_iter7 jobs, 2 TEST_iter7 listings (1 for-sale, 1 giveaway), 1 report, several bids/hires/messages, 1 Stripe checkout session (test-mode), 1 mark-cash completed payment (crediting worker wallet), 1 partial withdrawal. All data prefixed with TEST_iter7 for easy identification. The GDPR test deletes its own user + cascades so leaves no residue.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend URL: https://nearby-work-17.preview.emergentagent.com/api. WebSocket URL: wss://nearby-work-17.preview.emergentagent.com/api/ws/chat/{tid}?token=<jwt>. OTP_DEV_MODE is ON — /api/auth/otp/send returns dev_code in response body (this is SEC-001, deferred). /auth/me returns {user:{...}} — nested, unlike /auth/signup and /auth/login which return {token,user}. Notification field is 'kind' not 'type'. ProfileUpdateIn takes avatar_url (accepts data:image/... base64 URL as string; no dedicated avatar_base64 field). Hire endpoint is POST /jobs/{job_id}/hire/{worker_id} with NO body. Wallet withdrawal is a MOCK (no real payout). All 18 iter-7 + 30 prior tests are in /app/backend/tests/ and remain valid. Test file for iter-7 is self-contained and idempotent (uses uuid _uniq() for uniqueness). Launch is GREEN from a functional-correctness standpoint; SEC-001..SEC-005 remain in LAUNCH_CHECKLIST.md as post-launch fixes per user decision.",
+  "rca_of_issue": "N/A — no functional bugs found. Two initial test failures were test-authoring issues (fixed in place, no product code touched): (a) /auth/me returns {user:{...}} so `me['email']` needed to be `me['user']['email']`, (b) notifications use field name 'kind' not 'type' so the assertion was updated to accept either. Both fixes were confined to the test file. Final: 18/18 pass in 9.28s."
+}

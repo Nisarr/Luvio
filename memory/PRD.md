@@ -62,9 +62,18 @@ Every account can act as Customer, Worker, Seller, or All-in-one (`account_type`
 - WebSocket `/api/ws/chat/{thread_id}`
 - OTP TTL 30 min
 
-## Deferred
+## Deferred (Post-Launch)
+- Apply security-audit fixes (see `LAUNCH_CHECKLIST.md §3`): SEC-001 OTP disclosure, SEC-002 payment gating, SEC-003 wallet exploit, SEC-004 JWT secret rotation, SEC-005 PII exposure
 - Real SMS provider (Twilio) — currently DEV mode
-- Stripe webhook (production)
-- Web frontend (same API)
+- Real Email provider (SendGrid) — currently DEV mode
+- Stripe webhook (production) & swap `sk_test_emergent` → live key
 - Push notifications (on user request)
-- Commissions / service fees
+- Refactor `server.py` (2000+ lines) into `routes/models/services/`
+- AI features (description gen, price suggest, recommendations)
+- Standalone Next.js SEO website for `luvio.it`
+
+## Launch Status (v1.0.0 — June 2026)
+- Marked launch-ready by user with security fixes deferred to post-launch by explicit user decision.
+- Handover documents: `/app/LAUNCH_CHECKLIST.md`, `/app/HANDOVER.md`.
+- Domain: luvio.it (owned by user).
+- Deployment: via Emergent Publish flow.
