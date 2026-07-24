@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/src/context/AuthContext';
 import { apiFetch } from '@/src/api/client';
@@ -31,16 +32,50 @@ export default function Premium() {
   const subscribe = async (tier: string) => {
     setBusy(tier);
     try {
+      // SEC-002: step 1 — request checkout session
       const res = await apiFetch<any>('/subscriptions/premium', {
         method: 'POST', token: token || undefined,
         body: { tier },
       });
-      if (user) setUser({ ...user, is_premium: true, premium_tier: tier });
-      Alert.alert('Welcome to Premium!', `${res.premium_tier?.toUpperCase()} activated until ${new Date(res.premium_until).toLocaleDateString()}.`);
-      router.back();
+      if (res?.requires_payment && res.checkout_url && res.session_id) {
+        if (Platform.OS === 'web') {
+          if (typeof window !== 'undefined') window.open(res.checkout_url, '_blank');
+        } else {
+          await WebBrowser.openBrowserAsync(res.checkout_url);
+        }
+        // SEC-002: step 2 — confirm after payment
+        setTimeout(async () => {
+          try {
+            const confirmed = await apiFetch<any>('/subscriptions/premium', {
+              method: 'POST', token: token || undefined,
+              body: { tier, session_id: res.session_id },
+            });
+            if (confirmed?.ok) {
+              if (user) setUser({ ...user, is_premium: true, premium_tier: tier });
+              Alert.alert(
+                'Welcome to Premium!',
+                `${confirmed.premium_tier?.toUpperCase()} activated until ${new Date(confirmed.premium_until).toLocaleDateString()}.`,
+              );
+              router.back();
+            }
+          } catch (err: any) {
+            Alert.alert('Payment not completed', err?.message || 'Please try again.');
+          } finally { setBusy(null); }
+        }, 3000);
+        return;
+      }
+      // Fallback for legacy flow (should not happen after SEC-002)
+      if (res?.ok) {
+        if (user) setUser({ ...user, is_premium: true, premium_tier: tier });
+        Alert.alert('Activated!', `${res.premium_tier?.toUpperCase()} activated.`);
+        router.back();
+      }
     } catch (e: any) {
       Alert.alert('Subscribe failed', e?.message || 'Try again.');
-    } finally { setBusy(null); }
+    } finally {
+      // Note: for the two-step flow, busy is cleared in the setTimeout branch
+      if (!busy) setBusy(null);
+    }
   };
 
   const perks = [
@@ -115,7 +150,7 @@ export default function Premium() {
         ))}
 
         <Text style={styles.disclaimer}>
-          Test-mode: subscription is activated instantly for testing. In production, this will use secure Stripe payment.
+          Secure payment via Stripe. You will be redirected to complete the transaction.
         </Text>
 
         <Pressable style={styles.bizLink} onPress={() => router.push('/business' as any)} testID="go-business">

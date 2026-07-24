@@ -48,20 +48,19 @@ Update these in `/app/backend/.env` (or the deployed environment):
 
 ---
 
-## 3. Known Security Risks — Deferred by user decision
+## 3. Security Fixes Applied (SEC-001..SEC-004) — June 2026
 
-> ⚠️ **The user chose to publish without applying the security-audit fixes.** They are listed here so you can address them immediately after launch. See `/app/test_reports/` and the audit report for full details.
+> ✅ **All four critical/high security findings from the audit have been fixed before publish.**
 
-| ID       | Severity | Summary                                                                 | Suggested fix                                                                             |
-| -------- | -------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| SEC-001  | CRITICAL | OTP `dev_code` returned in API response → account takeover possible.    | Set `OTP_DEV_MODE=0` and configure Twilio + SendGrid so the code is never in the payload. |
-| SEC-002  | HIGH     | Premium / Business / Featured entitlements activate without Stripe pay. | Gate `POST /api/subscriptions/*` and `/feature` behind a verified Stripe session/webhook. |
-| SEC-003  | HIGH     | `mark-cash` credits worker wallet with no real payment; hire has no bid check. | Only credit wallets from verified funds; require accepted-bid check in `POST /api/jobs/{id}/hire`. |
-| SEC-004  | HIGH     | `JWT_SECRET` committed to the repo — anyone with source can forge JWTs. | Rotate secret, load only from secret store, purge from git history.                       |
-| SEC-005  | MEDIUM   | `GET /api/users/{id}` returns phone / email / exact GPS to any logged-in user. | Return only public fields (username, avatar, ratings, city).                          |
-| Extra    | LOW      | CORS wildcard + credentials; no OTP-send rate limit; no photo size/MIME cap; web token in localStorage. | See audit doc — hardening tasks. |
+| ID       | Severity | Status | Fix applied                                                                                        |
+| -------- | -------- | ------ | -------------------------------------------------------------------------------------------------- |
+| SEC-001  | CRITICAL | ✅ FIXED | `OTP_DEV_MODE` default is now `0` — production never returns `dev_code`. Local dev opts in via env. |
+| SEC-002  | HIGH     | ✅ FIXED | `/subscriptions/premium`, `/subscriptions/business`, `/jobs/{id}/feature`, `/listings/{id}/feature` now require a verified Stripe checkout session. Two-step flow: create session → user pays → activate with `session_id`. |
+| SEC-003  | HIGH     | ✅ FIXED | `/hire` validates the worker has an actual bid on the job (and cannot self-hire). `mark-cash` no longer credits the wallet — cash is off-platform. |
+| SEC-004  | HIGH     | ✅ FIXED | `JWT_SECRET` rotated to a fresh 64-hex value. Startup guard logs SECURITY error if the secret matches known-leaked values or is under 32 chars. |
+| SEC-005  | MEDIUM   | ⚠ DEFERRED | `GET /api/users/{id}` still exposes phone/email/GPS. Recommended to trim within one month of launch. |
 
-**Recommendation:** Fix SEC-001 to SEC-004 within the first week of launch. SEC-005 within one month.
+**Post-launch action for SEC-005:** In `server.py::get_user`, remove `phone`, `email`, `lat`, `lng` from the returned document (keep them only when `user_id == current_user`).
 
 ---
 

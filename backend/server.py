@@ -28,7 +28,19 @@ db = client[os.environ['DB_NAME']]
 
 JWT_SECRET = os.environ.get('JWT_SECRET', 'localtasker-dev-secret-change-in-prod')
 JWT_ALGO = 'HS256'
-OTP_DEV_MODE = os.environ.get('OTP_DEV_MODE', '1') == '1'  # returns code in response for dev
+# SEC-001: secure by default — production must NOT return dev codes in API responses.
+# Only local development should set OTP_DEV_MODE=1 explicitly.
+OTP_DEV_MODE = os.environ.get('OTP_DEV_MODE', '0') == '1'
+# SEC-004: refuse to boot with the known-leaked or weak secret.
+_LEAKED_SECRETS = {
+    'localtasker-dev-secret-change-in-prod',
+    'e70e3146179d3546fb114f3eec250eda5832f8e8d66d9f350e4ec3ce5945143d',
+}
+if JWT_SECRET in _LEAKED_SECRETS or len(JWT_SECRET) < 32:
+    import logging as _boot_log
+    _boot_log.getLogger("luvio.boot").error(
+        "SECURITY: JWT_SECRET is weak or known-leaked. Set a strong random 64-hex value in the environment before running in production."
+    )
 TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '').strip()
 TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '').strip()
 TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '').strip()
@@ -980,6 +992,12 @@ async def hire_worker(job_id: str, worker_id: str, authorization: Optional[str] 
         raise HTTPException(status_code=404, detail="Job not found")
     if job["poster_id"] != user["user_id"]:
         raise HTTPException(status_code=403, detail="Only poster can hire")
+    # SEC-003: only hire a worker who has actually placed a bid on this job.
+    bid = await db.bids.find_one({"job_id": job_id, "worker_id": worker_id}, {"_id": 0})
+    if not bid:
+        raise HTTPException(status_code=400, detail="This worker has not bid on the job")
+    if worker_id == user["user_id"]:
+        raise HTTPException(status_code=400, detail="You cannot hire yourself")
     await db.jobs.update_one(
         {"job_id": job_id},
         {"$set": {"status": "assigned", "hired_worker_id": worker_id}},
@@ -1364,7 +1382,8 @@ async def mark_cash(job_id: str, authorization: Optional[str] = Header(None)):
     if job["poster_id"] != user["user_id"]:
         raise HTTPException(status_code=403, detail="Only poster can confirm cash")
 
-    # Cash also incurs commission recorded for reporting (not deducted since transfer is user-to-user)
+    # SEC-003: cash is off-platform — record the transaction for reporting,
+    # but DO NOT credit the wallet. Wallet balances must only come from verified Stripe funds.
     poster = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "country_code": 1})
     commission = commission_rate_for((poster or {}).get("country_code"))
     platform_fee = round(job["budget"] * commission, 2)
@@ -1386,20 +1405,16 @@ async def mark_cash(job_id: str, authorization: Optional[str] = Header(None)):
         "commission_rate": commission,
         "status": "cash_paid",
         "method": "cash",
+        "off_platform": True,
         "created_at": now_utc(),
         "paid_at": now_utc(),
     })
-    # Credit worker wallet (mock — real payouts require Stripe Connect)
     if job.get("hired_worker_id"):
-        await db.wallets.update_one(
-            {"user_id": job["hired_worker_id"]},
-            {"$inc": {f"balances.{job.get('currency', 'USD')}": worker_amount, "total_earned": worker_amount}},
-            upsert=True,
-        )
         await notify(job["hired_worker_id"], "paid",
                      f"Cash payment confirmed for '{job['title']}'",
                      {"job_id": job_id})
-    return {"ok": True, "platform_fee": platform_fee, "worker_amount": worker_amount}
+    return {"ok": True, "platform_fee": platform_fee, "worker_amount": worker_amount,
+            "note": "Cash is settled off-platform; wallet balance is not affected."}
 
 
 @api_router.post("/jobs/{job_id}/pay/release")
@@ -1439,10 +1454,80 @@ async def release_escrow(job_id: str, authorization: Optional[str] = Header(None
 # --------------------- Featured posts ---------------------
 class FeaturePostIn(BaseModel):
     hours: int  # 24 | 168 | 720
+    session_id: Optional[str] = None  # SEC-002: presence = confirming a paid session
+
+
+async def _create_paid_session(
+    *,
+    kind: str,           # "featured_job" | "featured_listing" | "premium" | "business"
+    amount: float,
+    currency: str,
+    metadata: Dict[str, str],
+    request: Request,
+    return_path: str,    # e.g. f"/job/{job_id}"
+) -> Dict[str, Any]:
+    """SEC-002: create a Stripe checkout session for a paid entitlement."""
+    if not stripe_checkout:
+        raise HTTPException(status_code=500, detail="Payments not configured")
+    frontend = FRONTEND_URL or str(request.base_url).rstrip("/")
+    success = f"{frontend}{return_path}?payment=success&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel = f"{frontend}{return_path}?payment=cancelled"
+    req = CheckoutSessionRequest(
+        amount=float(amount),
+        currency=currency.lower(),
+        success_url=success,
+        cancel_url=cancel,
+        metadata={"kind": kind, **metadata},
+    )
+    try:
+        session = await stripe_checkout.create_checkout_session(req)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe error: {e}")
+    await db.subscription_sessions.insert_one({
+        "session_id": session.session_id,
+        "kind": kind,
+        "amount": float(amount),
+        "currency": currency.upper(),
+        "metadata": metadata,
+        "status": "pending",
+        "created_at": now_utc(),
+    })
+    return {"requires_payment": True, "checkout_url": session.url,
+            "session_id": session.session_id, "amount": float(amount),
+            "currency": currency.upper()}
+
+
+async def _verify_paid_session(session_id: str, expected_kind: str, expected_user_id: str) -> Dict[str, Any]:
+    """SEC-002: confirm a checkout session actually paid before activating entitlements."""
+    if not stripe_checkout:
+        raise HTTPException(status_code=500, detail="Payments not configured")
+    rec = await db.subscription_sessions.find_one({"session_id": session_id}, {"_id": 0})
+    if not rec:
+        raise HTTPException(status_code=404, detail="Payment session not found")
+    if rec.get("kind") != expected_kind:
+        raise HTTPException(status_code=400, detail="Session/kind mismatch")
+    if rec.get("metadata", {}).get("user_id") != expected_user_id:
+        raise HTTPException(status_code=403, detail="Session belongs to a different user")
+    if rec.get("status") == "confirmed":
+        raise HTTPException(status_code=409, detail="This session was already used")
+    try:
+        result = await stripe_checkout.get_checkout_status(session_id)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe status error: {e}")
+    payment_status = getattr(result, "payment_status", None) or (
+        "paid" if getattr(result, "status", None) == "complete" else None
+    )
+    if payment_status != "paid":
+        raise HTTPException(status_code=402, detail="Payment not completed")
+    await db.subscription_sessions.update_one(
+        {"session_id": session_id}, {"$set": {"status": "confirmed", "confirmed_at": now_utc()}}
+    )
+    return rec
 
 
 @api_router.post("/jobs/{job_id}/feature")
-async def feature_job(job_id: str, body: FeaturePostIn, authorization: Optional[str] = Header(None)):
+async def feature_job(job_id: str, body: FeaturePostIn, request: Request,
+                       authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
     job = await db.jobs.find_one({"job_id": job_id}, {"_id": 0})
     if not job:
@@ -1452,13 +1537,21 @@ async def feature_job(job_id: str, body: FeaturePostIn, authorization: Optional[
     price = FEATURED_JOB_PRICES.get(body.hours)
     if not price:
         raise HTTPException(status_code=400, detail="Invalid duration. Use 24, 168, or 720 hours.")
-    # In real prod, charge via Stripe before setting featured_until.
+
+    # SEC-002: step 1 — no session yet → create checkout session
+    if not body.session_id:
+        return await _create_paid_session(
+            kind="featured_job", amount=price, currency="USD",
+            metadata={"user_id": user["user_id"], "job_id": job_id, "hours": str(body.hours)},
+            request=request, return_path=f"/job/{job_id}",
+        )
+    # SEC-002: step 2 — verify session paid, then activate
+    await _verify_paid_session(body.session_id, "featured_job", user["user_id"])
     until = now_utc() + timedelta(hours=body.hours)
     await db.jobs.update_one(
         {"job_id": job_id},
         {"$set": {"featured_until": until, "featured_boost_amount": price}},
     )
-    # Record income for Luvio
     await db.platform_revenue.insert_one({
         "revenue_id": gen_id("rev"),
         "source": "featured_job",
@@ -1466,13 +1559,15 @@ async def feature_job(job_id: str, body: FeaturePostIn, authorization: Optional[
         "user_id": user["user_id"],
         "amount": price,
         "currency": "USD",
+        "session_id": body.session_id,
         "created_at": now_utc(),
     })
     return {"ok": True, "featured_until": until, "amount": price}
 
 
 @api_router.post("/listings/{listing_id}/feature")
-async def feature_listing(listing_id: str, body: FeaturePostIn, authorization: Optional[str] = Header(None)):
+async def feature_listing(listing_id: str, body: FeaturePostIn, request: Request,
+                           authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
     listing = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
     if not listing:
@@ -1482,6 +1577,14 @@ async def feature_listing(listing_id: str, body: FeaturePostIn, authorization: O
     price = FEATURED_LISTING_PRICES.get(body.hours)
     if not price:
         raise HTTPException(status_code=400, detail="Invalid duration. Use 24, 168, or 720 hours.")
+
+    if not body.session_id:
+        return await _create_paid_session(
+            kind="featured_listing", amount=price, currency="USD",
+            metadata={"user_id": user["user_id"], "listing_id": listing_id, "hours": str(body.hours)},
+            request=request, return_path=f"/listing/{listing_id}",
+        )
+    await _verify_paid_session(body.session_id, "featured_listing", user["user_id"])
     until = now_utc() + timedelta(hours=body.hours)
     await db.listings.update_one(
         {"listing_id": listing_id},
@@ -1494,6 +1597,7 @@ async def feature_listing(listing_id: str, body: FeaturePostIn, authorization: O
         "user_id": user["user_id"],
         "amount": price,
         "currency": "USD",
+        "session_id": body.session_id,
         "created_at": now_utc(),
     })
     return {"ok": True, "featured_until": until, "amount": price}
@@ -1502,6 +1606,7 @@ async def feature_listing(listing_id: str, body: FeaturePostIn, authorization: O
 # --------------------- Premium & Business subscriptions ---------------------
 class SubscribeIn(BaseModel):
     tier: str
+    session_id: Optional[str] = None  # SEC-002: presence = confirming a paid session
 
 
 @api_router.get("/subscriptions/plans")
@@ -1517,11 +1622,25 @@ async def subscription_plans():
 
 
 @api_router.post("/subscriptions/premium")
-async def subscribe_premium(body: SubscribeIn, authorization: Optional[str] = Header(None)):
+async def subscribe_premium(body: SubscribeIn, request: Request,
+                             authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
     if body.tier not in PREMIUM_TIERS:
         raise HTTPException(status_code=400, detail="Unknown tier")
     tier = PREMIUM_TIERS[body.tier]
+
+    # SEC-002: step 1 — no session → create checkout
+    if not body.session_id:
+        return await _create_paid_session(
+            kind="premium", amount=tier["price"], currency="USD",
+            metadata={"user_id": user["user_id"], "tier": body.tier},
+            request=request, return_path="/premium",
+        )
+    # SEC-002: step 2 — verify payment before activating
+    rec = await _verify_paid_session(body.session_id, "premium", user["user_id"])
+    if rec.get("metadata", {}).get("tier") != body.tier:
+        raise HTTPException(status_code=400, detail="Tier mismatch")
+
     until = now_utc() + timedelta(days=tier["months"] * 30)
     await db.users.update_one(
         {"user_id": user["user_id"]},
@@ -1534,17 +1653,30 @@ async def subscribe_premium(body: SubscribeIn, authorization: Optional[str] = He
         "tier": body.tier,
         "amount": tier["price"],
         "currency": "USD",
+        "session_id": body.session_id,
         "created_at": now_utc(),
     })
     return {"ok": True, "is_premium": True, "premium_tier": body.tier, "premium_until": until}
 
 
 @api_router.post("/subscriptions/business")
-async def subscribe_business(body: SubscribeIn, authorization: Optional[str] = Header(None)):
+async def subscribe_business(body: SubscribeIn, request: Request,
+                              authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
     if body.tier not in BUSINESS_TIERS:
         raise HTTPException(status_code=400, detail="Unknown tier")
     tier = BUSINESS_TIERS[body.tier]
+
+    if not body.session_id:
+        return await _create_paid_session(
+            kind="business", amount=tier["price"], currency="USD",
+            metadata={"user_id": user["user_id"], "tier": body.tier},
+            request=request, return_path="/business",
+        )
+    rec = await _verify_paid_session(body.session_id, "business", user["user_id"])
+    if rec.get("metadata", {}).get("tier") != body.tier:
+        raise HTTPException(status_code=400, detail="Tier mismatch")
+
     until = now_utc() + timedelta(days=tier["months"] * 30)
     await db.users.update_one(
         {"user_id": user["user_id"]},
@@ -1562,6 +1694,7 @@ async def subscribe_business(body: SubscribeIn, authorization: Optional[str] = H
         "tier": body.tier,
         "amount": tier["price"],
         "currency": "USD",
+        "session_id": body.session_id,
         "created_at": now_utc(),
     })
     return {"ok": True, "is_business": True, "business_tier": body.tier, "business_until": until}

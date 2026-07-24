@@ -178,13 +178,40 @@ export default function JobDetail() {
 
   const doFeature = async (hours: number) => {
     try {
-      await apiFetch(`/jobs/${id}/feature`, {
+      // SEC-002: step 1 — request checkout URL from backend
+      const res = await apiFetch<any>(`/jobs/${id}/feature`, {
         method: 'POST',
         token: token || undefined,
         body: { hours },
       });
-      Alert.alert('Featured!', 'Your job is now boosted. Note: In test mode, no charge was applied.');
-      await load();
+      if (res?.requires_payment && res.checkout_url && res.session_id) {
+        if (Platform.OS === 'web') {
+          if (typeof window !== 'undefined') window.open(res.checkout_url, '_blank');
+        } else {
+          await WebBrowser.openBrowserAsync(res.checkout_url);
+        }
+        // SEC-002: step 2 — after returning, confirm activation with session_id
+        setTimeout(async () => {
+          try {
+            const confirmed = await apiFetch<any>(`/jobs/${id}/feature`, {
+              method: 'POST',
+              token: token || undefined,
+              body: { hours, session_id: res.session_id },
+            });
+            if (confirmed?.ok) {
+              Alert.alert('Featured!', 'Your job is now boosted.');
+              await load();
+            }
+          } catch (err: any) {
+            Alert.alert('Payment not completed', err?.message || 'Please try again.');
+          }
+        }, 3000);
+        return;
+      }
+      if (res?.ok) {
+        Alert.alert('Featured!', 'Your job is now boosted.');
+        await load();
+      }
     } catch (e: any) { Alert.alert('Feature failed', e.message); }
   };
 

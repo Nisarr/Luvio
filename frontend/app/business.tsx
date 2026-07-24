@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/src/context/AuthContext';
 import { apiFetch } from '@/src/api/client';
@@ -30,16 +31,45 @@ export default function Business() {
   const subscribe = async (tier: string) => {
     setBusy(tier);
     try {
+      // SEC-002: step 1 — request checkout session
       const res = await apiFetch<any>('/subscriptions/business', {
         method: 'POST', token: token || undefined,
         body: { tier },
       });
-      if (user) setUser({ ...user, is_business: true, business_tier: tier, account_type: 'business' });
-      Alert.alert('Welcome!', `Business account ${res.business_tier?.toUpperCase()} activated.`);
-      router.back();
+      if (res?.requires_payment && res.checkout_url && res.session_id) {
+        if (Platform.OS === 'web') {
+          if (typeof window !== 'undefined') window.open(res.checkout_url, '_blank');
+        } else {
+          await WebBrowser.openBrowserAsync(res.checkout_url);
+        }
+        // SEC-002: step 2 — confirm activation with session_id
+        setTimeout(async () => {
+          try {
+            const confirmed = await apiFetch<any>('/subscriptions/business', {
+              method: 'POST', token: token || undefined,
+              body: { tier, session_id: res.session_id },
+            });
+            if (confirmed?.ok) {
+              if (user) setUser({ ...user, is_business: true, business_tier: tier, account_type: 'business' });
+              Alert.alert('Welcome!', `Business account ${confirmed.business_tier?.toUpperCase()} activated.`);
+              router.back();
+            }
+          } catch (err: any) {
+            Alert.alert('Payment not completed', err?.message || 'Please try again.');
+          } finally { setBusy(null); }
+        }, 3000);
+        return;
+      }
+      if (res?.ok) {
+        if (user) setUser({ ...user, is_business: true, business_tier: tier, account_type: 'business' });
+        Alert.alert('Welcome!', `Business account ${res.business_tier?.toUpperCase()} activated.`);
+        router.back();
+      }
     } catch (e: any) {
       Alert.alert('Failed', e?.message || 'Try again.');
-    } finally { setBusy(null); }
+    } finally {
+      if (!busy) setBusy(null);
+    }
   };
 
   const perks = [
@@ -111,7 +141,7 @@ export default function Business() {
         ))}
 
         <Text style={styles.disclaimer}>
-          Test-mode: subscription is activated instantly for testing. In production, this will require verified business documents (VAT ID, license) and Stripe payment.
+          Secure payment via Stripe. You will be redirected to complete the transaction. In production, business verification (VAT ID / license) will also be required.
         </Text>
       </ScrollView>
     </View>

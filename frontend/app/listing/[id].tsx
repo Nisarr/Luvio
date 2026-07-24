@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { apiFetch } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/Button';
@@ -102,13 +103,40 @@ export default function ListingDetail() {
 
   const doFeature = async (hours: number) => {
     try {
-      await apiFetch(`/listings/${id}/feature`, {
+      // SEC-002: step 1 — request checkout URL
+      const res = await apiFetch<any>(`/listings/${id}/feature`, {
         method: 'POST',
         token: token || undefined,
         body: { hours },
       });
-      Alert.alert('Boosted!', 'Your listing is now featured. Note: test mode, no charge.');
-      await load();
+      if (res?.requires_payment && res.checkout_url && res.session_id) {
+        if (Platform.OS === 'web') {
+          if (typeof window !== 'undefined') window.open(res.checkout_url, '_blank');
+        } else {
+          await WebBrowser.openBrowserAsync(res.checkout_url);
+        }
+        // SEC-002: step 2 — after returning, confirm activation with session_id
+        setTimeout(async () => {
+          try {
+            const confirmed = await apiFetch<any>(`/listings/${id}/feature`, {
+              method: 'POST',
+              token: token || undefined,
+              body: { hours, session_id: res.session_id },
+            });
+            if (confirmed?.ok) {
+              Alert.alert('Boosted!', 'Your listing is now featured.');
+              await load();
+            }
+          } catch (err: any) {
+            Alert.alert('Payment not completed', err?.message || 'Please try again.');
+          }
+        }, 3000);
+        return;
+      }
+      if (res?.ok) {
+        Alert.alert('Boosted!', 'Your listing is now featured.');
+        await load();
+      }
     } catch (e: any) { Alert.alert('Boost failed', e.message); }
   };
 
